@@ -38,6 +38,7 @@ class MainActivity:Activity(){
  private lateinit var masterLabel:TextView
  private lateinit var usageButton:Button
  private lateinit var overlayButton:Button
+ private lateinit var batteryButton:Button
  private val pages=mutableMapOf<String,View>()
  private val nav=mutableMapOf<String,TextView>()
  private val prefs by lazy{getSharedPreferences("settings",MODE_PRIVATE)}
@@ -237,6 +238,7 @@ class MainActivity:Activity(){
   }
   usageButton=button(panel,"授权应用使用情况"){openPermission("usage")}
   overlayButton=button(panel,"授权悬浮窗"){openPermission("overlay")}
+  batteryButton=button(panel,"后台运行设置"){showBatteryGuide()}
   refreshSettings()
   return ScrollView(this).apply{isFillViewport=true;addView(panel)}
  }
@@ -250,6 +252,7 @@ class MainActivity:Activity(){
   }
   if(::usageButton.isInitialized)usageButton.text=if(LockService.hasUsage(this))"应用使用情况 · 已授权" else "授权应用使用情况"
   if(::overlayButton.isInitialized)overlayButton.text=if(Settings.canDrawOverlays(this))"悬浮窗 · 已授权" else "授权悬浮窗"
+  if(::batteryButton.isInitialized)batteryButton.text=if(ignoresBatteryOptimization())"后台运行 · 已关闭系统电池优化" else "后台运行 · 建议关闭智能省电"
  }
  private fun requestStartLock(){
   if(!Core.ready(materials.tiles())||selected().isEmpty()){
@@ -280,8 +283,10 @@ class MainActivity:Activity(){
   val kind=when{
    !LockService.hasUsage(this)&&"usage" !in prompted->"usage"
    !Settings.canDrawOverlays(this)&&"overlay" !in prompted->"overlay"
+   LockService.hasUsage(this)&&Settings.canDrawOverlays(this)&&!ignoresBatteryOptimization()&&!prefs.getBoolean("battery_guide_shown",false)->"battery"
    else->return
   }
+  if(kind=="battery"){showBatteryGuide();return}
   prompted.add(kind)
   val usage=kind=="usage"
   permissionDialog=AlertDialog.Builder(this)
@@ -291,6 +296,27 @@ class MainActivity:Activity(){
    .setPositiveButton("去授权"){_,_->openPermission(kind)}
    .setOnCancelListener{root.post{guidePermissions()}}
    .create().apply{show()}
+ }
+ private fun ignoresBatteryOptimization()=(getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+ private fun showBatteryGuide(){
+  if(isFinishing||isDestroyed||permissionDialog?.isShowing==true)return
+  prefs.edit().putBoolean("battery_guide_shown",true).apply()
+  permissionDialog=AlertDialog.Builder(this)
+   .setTitle("后台运行设置")
+   .setMessage("为避免应用锁在后台被系统省电功能停止，建议仅为拼图应用锁关闭智能省电或电池优化。\n\n在应用信息的电池或耗电管理中选择「不限制」「允许后台运行」或类似选项；也可在系统电池优化列表中选择不优化。不同手机的名称可能不同。无需关闭整部手机的省电功能。")
+   .setNegativeButton("稍后",null)
+   .setNeutralButton("电池优化列表"){_,_->openBatterySettings(true)}
+   .setPositiveButton("应用信息"){_,_->openBatterySettings(false)}
+   .create().apply{show()}
+ }
+ private fun openBatterySettings(optimizationList:Boolean){
+  val details=Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName"))
+  val intent=if(optimizationList)Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)else details
+  try{startActivity(intent)}
+  catch(_:ActivityNotFoundException){
+   if(optimizationList)try{startActivity(details);return}catch(_:ActivityNotFoundException){}
+   toast("请在手机设置中找到拼图应用锁，调整电池或后台运行设置")
+  }
  }
  private fun openPermission(kind:String){
   val intent=if(kind=="usage")Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
@@ -333,6 +359,7 @@ class MainActivity:Activity(){
    "后台服务："+if(LockService.isRunning)"运行中" else "未运行",
    "应用使用情况："+if(LockService.hasUsage(this))"已授权" else "未授权",
    "悬浮窗："+if(Settings.canDrawOverlays(this))"已授权" else "未授权",
+   "系统电池优化："+if(ignoresBatteryOptimization())"已豁免" else "未豁免（建议检查智能省电）",
    "已选应用："+selected().size,
    "验证素材："+if(Core.ready(materials.tiles()))"就绪" else "不足",
    "最近一次识别的锁定应用："+(app?:"尚未识别"),
