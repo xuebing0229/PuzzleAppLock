@@ -172,10 +172,15 @@ class MainActivity:Activity(){
 
  private data class AppEntry(val id:String,val label:String,val info:ResolveInfo)
  private inner class AppAdapter(private val all:List<AppEntry>):BaseAdapter(){
-  private var visible=all
+  private fun selectedFirst(entries:List<AppEntry>):List<AppEntry>{
+   val locked=selected()
+   val (enabled,disabled)=entries.partition{it.id in locked}
+   return enabled+disabled
+  }
+  private var visible=selectedFirst(all)
   fun filter(query:String){
    val q=query.trim()
-   visible=if(q.isEmpty())all else all.filter{it.label.contains(q,true)||it.id.contains(q,true)}
+   visible=selectedFirst(if(q.isEmpty())all else all.filter{it.label.contains(q,true)||it.id.contains(q,true)})
    notifyDataSetChanged()
   }
   override fun getCount()=visible.size
@@ -209,6 +214,7 @@ class MainActivity:Activity(){
     if(on)set.add(entry.id)else set.remove(entry.id)
     prefs.edit().putStringSet("locked",set).apply()
     updateCount()
+    appAdapter.filter(search.text.toString())
    }
    setOnClickListener{toggle.isChecked=!toggle.isChecked}
   }
