@@ -314,9 +314,24 @@ class MainActivity:Activity(){
     dialog.show();dialog.window?.setLayout(-1,-2)
    }catch(e:Exception){toast(e.message?:"无法出题")}
   })
+  button(panel,"应用锁运行诊断"){showLockDiagnostic()}
   panel.addView(TestUpdater.card(this),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(16)})
   refreshMaterials()
   return ScrollView(this).apply{isFillViewport=true;addView(panel)}
+ }
+ private fun showLockDiagnostic(){
+  val last=LockService.lastLockedApp
+  val app=last?.let{pkg->runCatching{packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString()}.getOrDefault(pkg)}
+  val text=listOf(
+   "后台服务："+if(LockService.isRunning)"运行中" else "未运行",
+   "应用使用情况："+if(LockService.hasUsage(this))"已授权" else "未授权",
+   "悬浮窗："+if(Settings.canDrawOverlays(this))"已授权" else "未授权",
+   "已选应用："+selected().size,
+   "验证素材："+if(Core.ready(materials.tiles()))"就绪" else "不足",
+   "最近一次识别的锁定应用："+(app?:"尚未识别"),
+   "监听状态："+LockService.diagnostic
+  ).joinToString("\n")
+  AlertDialog.Builder(this).setTitle("应用锁运行诊断").setMessage(text).setPositiveButton("关闭",null).show()
  }
  private fun refreshMaterials(){
   if(!::summary.isInitialized)return
