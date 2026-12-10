@@ -1,11 +1,9 @@
 package dev.puzzle.applock
 
-import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.*
-import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -253,9 +251,7 @@ class MainActivity:Activity(){
   if(!LockService.hasUsage(this)||!Settings.canDrawOverlays(this)){
    refreshSettings();prompted.clear();guidePermissions();return
   }
-  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
-   requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),1)
-  }else startLock()
+  startLock()
  }
  private fun startLock(){
   if(!LockService.hasUsage(this)||!Settings.canDrawOverlays(this)){
@@ -263,10 +259,6 @@ class MainActivity:Activity(){
   }
   try{startForegroundService(Intent(this,LockService::class.java))}
   catch(e:Exception){refreshSettings();toast("启动应用锁失败")}
- }
- override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
-  super.onRequestPermissionsResult(requestCode,permissions,grantResults)
-  if(requestCode==1)startLock()
  }
 
  private fun guidePermissions(){
