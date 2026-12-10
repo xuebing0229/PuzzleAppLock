@@ -6,7 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 namespace PuzzleAppLock {
  internal sealed class Challenge:Window {
-  readonly UniformGrid grid=new UniformGrid{Rows=3,Columns=3}; readonly TextBlock message=new TextBlock{Margin=new Thickness(8),TextWrapping=TextWrapping.Wrap};
+  readonly UniformGrid grid=new UniformGrid{Rows=3,Columns=3,Width=360,Height=360,HorizontalAlignment=HorizontalAlignment.Center}; readonly TextBlock message=new TextBlock{Margin=new Thickness(8),TextWrapping=TextWrapping.Wrap};
   int answer,selected; internal bool Passed{get;private set;}
   internal Challenge(string title){
    Title=title;Width=420;SizeToContent=SizeToContent.Height;WindowStartupLocation=WindowStartupLocation.CenterScreen;ResizeMode=ResizeMode.NoResize;Topmost=true;
@@ -21,8 +21,8 @@ namespace PuzzleAppLock {
   }
   void Reload(){
    grid.Children.Clear();selected=0;var tiles=Materials.Tiles();var indices=Core.Draw(tiles.Count);answer=Core.Answer(tiles.Select(t=>t.Category).ToArray(),indices);
-   for(int i=0;i<9;i++){int bit=1<<i;var image=new Image{Source=Materials.Load(tiles[indices[i]].Path),Stretch=Stretch.UniformToFill};
-    var b=new Button{Height=116,Margin=new Thickness(2),Padding=new Thickness(0),BorderThickness=new Thickness(3),BorderBrush=Brushes.Transparent,Content=image};
+   for(int i=0;i<9;i++){int bit=1<<i;var image=new Image{Source=Materials.Load(tiles[indices[i]].Path),Stretch=Stretch.UniformToFill,ClipToBounds=true};
+    var b=new Button{Width=116,Height=116,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch,ClipToBounds=true,Margin=new Thickness(2),Padding=new Thickness(0),BorderThickness=new Thickness(3),BorderBrush=Brushes.Transparent,Content=image};
     b.Click+=(s,e)=>{selected^=bit;b.BorderBrush=(selected&bit)!=0?Brushes.DodgerBlue:Brushes.Transparent;};grid.Children.Add(b);}
   }
  }
