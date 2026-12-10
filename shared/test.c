@@ -15,15 +15,14 @@ int main(void){
             for(int ratio=0;ratio<2;ratio++){
                 for(int trial=0;trial<200;trial++){
                     offsets[0]=group;offsets[1]=ratio;
-                    for(int i=0;i<7;i++) offsets[2+i]=rand()%(9-i);
-                    for(int i=0;i<3;i++) offsets[9+i]=i<item_count?rand()%(item_count-i):0;
-                    for(int i=0;i<9;i++) offsets[12+i]=rand()%(9-i);
+                    for(int i=0;i<3;i++) offsets[2+i]=rand()%(9-i);
+                    for(int i=0;i<3;i++) offsets[5+i]=i<item_count?rand()%(item_count-i):0;
                     CHECK(puzzle_draw(2,portraits,item_count,items,offsets,out));
                     int count=0,answer=puzzle_answer(cats,out);
                     for(int i=0;i<9;i++){
                         CHECK(out[i]>=0&&out[i]<18+item_count);
                         for(int j=0;j<i;j++)CHECK(out[i]!=out[j]);
-                        if(cats[out[i]]==0){CHECK(out[i]/9==group);count++;}
+                        if(cats[out[i]]==0){CHECK(out[i]==portraits[group*9+i]);count++;}
                         CHECK(((answer>>i)&1)==(cats[out[i]]==0));
                         CHECK(!puzzle_matches(answer,answer^(1<<i)));
                     }
@@ -37,6 +36,6 @@ int main(void){
     offsets[0]=2;
     CHECK(!puzzle_draw(2,portraits,3,items,offsets,out));
     CHECK(puzzle_edge(10,0)==0&&puzzle_edge(10,1)==3&&puzzle_edge(10,2)==6&&puzzle_edge(10,3)==10);
-    puts("1600 grouped challenge cases passed");
+    puts("1600 position-preserving challenge cases passed");
     return 0;
 }
