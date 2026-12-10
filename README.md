@@ -67,4 +67,8 @@
 - android/：Kotlin 原生测试端（Android 8+，目标 API 35），从系统启动器应用列表勾选，使用情况访问及悬浮窗授权后手动开启后台服务。
 - shared/：实际共享的 C 出题、判定和切割边界核心；平台仅做薄绑定和原生图片/UI 处理。测试版允许零个/九个正确项，暂不限制比例。
 - 测试版导入、预览、清空素材；暂未实现单张管理、内置主题打包、自动启动或精细重新锁定设置。通过后暂按当前前台应用会话授权，离开再验证。Windows 暂仅支持普通桌面 EXE，不承诺 UWP、提权窗口或全屏/多屏覆盖；Android 暂未实测国产系统保活。
-- GitHub Actions 构建 Windows ZIP 和 Android debug APK，成功后分别发布到私有仓库 Releases（测试预发行版），不上传 Actions Artifacts；关闭 Gradle Actions 缓存写入。当前代码未经过真机验证；在构建结果出来前不宣称可安装运行。
+- GitHub Actions 构建 Windows EXE 安装包和 Android debug APK，成功后分别发布到私有仓库 Releases（测试预发行版），不上传 Actions Artifacts；关闭 Gradle Actions 缓存写入。当前代码未经过真机验证；在构建结果出来前不宣称可安装运行。
+
+## Windows 安装与卸载
+
+仅发布 NSIS 中文 EXE 安装包，不提供 ZIP 免安装版。当前用户安装（无需管理员权限），默认安装在 LocalAppData 的 Programs/PuzzleAppLock，支持选择路径、桌面与开始菜单入口、Windows 应用列表卸载。卸载前需通过托盘退出程序，卸载向导默认保留素材和设置，用户可主动选择清除。使用 NSIS 3.12 + Modern UI 2 标准向导，不引入运行时依赖。CI 在发布前进行静默安装和卸载冒烟测试。安装包暂未代码签名。

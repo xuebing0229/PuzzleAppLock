@@ -27,6 +27,11 @@ jobs:
       - run: cmake --build shared/build --config Release
       - run: ctest --test-dir shared/build -C Release --output-on-failure
       - run: dotnet build windows/PuzzleAppLock.csproj -c Release
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis.install --version=3.12.0 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installation failed" }
       - name: Package and publish Windows test build
         shell: pwsh
         env:
@@ -37,14 +42,30 @@ jobs:
           foreach ($file in @('PuzzleAppLock.exe','puzzle.dll','WinEventHook.dll')) {
             if (!(Test-Path "$dir/$file")) { throw "Missing build output: $file" }
           }
-          $zip = "PuzzleAppLock-Windows-test-$env:GITHUB_RUN_ID.zip"
-          Compress-Archive -Path "$dir/*" -DestinationPath $zip -Force
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (!(Test-Path $nsis)) { $nsis = Join-Path $env:ProgramFiles 'NSIS\makensis.exe' }
+          if (!(Test-Path $nsis)) { throw "makensis.exe not found" }
+          $setup = Join-Path $env:GITHUB_WORKSPACE "PuzzleAppLock-Windows-Setup-$env:GITHUB_RUN_ID.exe"
+          & $nsis "/DOUTPUT_FILE=$setup" "windows/installer.nsi"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $setup)) { throw "Installer compilation failed" }
+          # Verify the installer and uninstaller before publishing.
+          $testDir = Join-Path $env:RUNNER_TEMP "PuzzleAppLockInstall"
+          $p = Start-Process $setup -ArgumentList @('/S', "/D=$testDir") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer smoke test failed: $($p.ExitCode)" }
+          foreach ($file in @('PuzzleAppLock.exe','puzzle.dll','WinEventHook.dll','Uninstall.exe')) {
+            if (!(Test-Path "$testDir/$file")) { throw "Installed file missing: $file" }
+          }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\PuzzleAppLock'
+          if (!(Test-Path $key)) { throw "Uninstall registration missing" }
+          $p = Start-Process "$testDir/Uninstall.exe" -ArgumentList @('/S', "_?=$testDir") -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path "$testDir/PuzzleAppLock.exe") -or (Test-Path $key)) { throw "Uninstaller smoke test failed" }
+          Remove-Item "$testDir" -Recurse -Force -ErrorAction SilentlyContinue
           $tag = "test-windows-$env:GITHUB_RUN_ID"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $zip --clobber
+            gh release upload $tag $setup --clobber
           } else {
-            gh release create $tag $zip --target $env:GITHUB_SHA --prerelease --title "Windows 测试版 $env:GITHUB_RUN_NUMBER" --notes "Commit: $env:GITHUB_SHA. 解压后运行 PuzzleAppLock.exe。"
+            gh release create $tag $setup --target $env:GITHUB_SHA --prerelease --title "Windows 测试版 $env:GITHUB_RUN_NUMBER" --notes "Commit: $env:GITHUB_SHA. 运行 EXE 安装向导，支持 Windows 设置卸载。"
           }
           if ($LASTEXITCODE -ne 0) { throw "Release upload failed" }
   android:
