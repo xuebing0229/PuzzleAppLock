@@ -1,6 +1,6 @@
 # PuzzleAppLock
 
-面向 Windows 的轻量级本地图片验证应用锁。仓库保持私有；最终商品名称待定。
+面向 Windows 和 Android 的轻量级本地图片验证应用锁。仓库保持私有；最终商品名称待定。
 
 ## 已确认的产品规则
 
@@ -15,6 +15,10 @@
 将所有图块纳入同一素材池。每次随机抽取九个图块并随机排列；不要求每张人像出现，不固定各类别的数量，不要求恢复完整拼图。选中所有出现的人像碎片和小物，且不选固定素材，提交后通过。失败重新出题。素材数量不写死。全对或全错题的允许规则尚未最终确定。
 
 开发阶段支持整图导入和验证预览。商品版本可在构建时内置素材，并彻底移除素材导入入口；不同主题复用同一套代码。内置素材并不等于无法被提取或修改，不能承诺绝对防篡改。
+
+## 锁定范围（两端一致）
+
+买家在应用内查看、搜索并勾选希望锁定的应用，默认不锁定任何应用；取消勾选立即解除该应用的保护。商品版仍保留此功能，素材管理与锁定范围设置相互独立。仅对用户选定的应用触发验证，不自动纳入系统设置、安装器、桌面或本应用；保留退出和恢复方式。Windows 按应用身份（桌面程序路径或适当的打包应用标识）识别，Android 按包名识别，不依赖显示名称。具体应用识别范围及重新锁定时机待实测及确认。
 
 ## 开发原则
 
@@ -32,20 +36,29 @@
 | 功能 | 候选 |
 | --- | --- |
 | 前台窗口事件 | [Windows SetWinEventHook](https://learn.microsoft.com/zh-cn/windows/win32/api/winuser/nf-winuser-setwineventhook)，仅监听必要的前台事件 |
-| 开源参考 | [PowerToys Always On Top](https://github.com/microsoft/PowerToys/tree/main/src/modules/alwaysontop)、[WinEventHook](https://github.com/OpenByteDev/WinEventHook)（先检查源码、目标框架、许可证和依赖，再决定是否复用） |
+| 开源参考 | [PowerToys Always On Top](https://github.com/microsoft/PowerToys/tree/main/src/modules/alwaysontop)、[WinEventHook](https://github.com/OpenByteDev/WinEventHook)（源码项目声明 net45/netstandard2.0 等目标框架，Unlicense，无外部 PackageReference；首选验证 0.3.6 与 WPF/.NET Framework 4.8 的兼容性。该库发布较早，不宣称持续维护。） |
 | 图片切割 | [WPF CroppedBitmap](https://learn.microsoft.com/zh-cn/dotnet/desktop/wpf/graphics-multimedia/imaging-overview) |
 | 九宫格布局 | [WPF UniformGrid](https://learn.microsoft.com/en-us/dotnet/api/system.windows.controls.primitives.uniformgrid?view=netframework-4.8) |
 | 随机抽取与判定 | .NET 标准库，按素材类别和图块 ID 判定，不做图像识别 |
 | 系统托盘 | Windows Forms NotifyIcon |
 | 商品素材 | 构建时内置资源；开发工具与商品运行时尽量分离 |
 
-当前仅记录技术候选，尚未引入任何第三方代码或依赖。
+### Android 技术路线
+
+优先验证 Kotlin + Android 原生 View/XML（GridLayout、ImageView、Bitmap.createBitmap、SharedPreferences），不为九宫格引入 Flutter/WebView 或大型跨平台运行时。Android 版本下限暂未确定。
+
+- 首选复用 [iammert/AppLocker](https://github.com/iammert/AppLocker)（Apache-2.0）的应用枚举、UsageStatsManager 增量前台事件查询、前台服务及悬浮窗口模块；只使用应用使用情况访问与显示在其他应用上层等必要权限。Android 14+ 前台服务 specialUse 及可见状态提示按平台要求处理。该项目原本使用 RxJava、Dagger、Room，且包含保险箱、浏览器等额外功能；只移植所需逻辑，不整体引入。源码前台查询默认每 100ms 轮询，熄屏停止监听，权限检查间隔 5 秒；轮询耗电与延迟需实测。原项目主动重启服务和默认锁定安装器的行为不移植。应用枚举复用 MAIN/LAUNCHER queries，不默认申请 QUERY_ALL_PACKAGES。
+- 若上述方案实机表现不满足要求，再评估事件驱动的 [chamalkalakshan/App-Locker](https://github.com/chamalkalakshan/App-Locker)（MIT）。其 AccessibilityService 配置禁用读取窗口内容及手势，但代码另有防篡改包列表，且部分窗口转换依赖最近包名，不能整套照搬。仅评估前台事件机制，排除防卸载、防权限撤销及系统设置拦截。无障碍授权属于敏感权限，侧载可能触发系统或 Play Protect 提示。不默认启用两种后台链路。
+- [aload0/AppLock](https://github.com/aload0/AppLock)（MIT，已于 2026-10-16 归档）作为参考而非基础工程；其无障碍配置允许读取窗口内容、包含防卸载及 Shizuku 路线，不符合本项目最小权限目标。
+- 开发、出售两端共享素材分类、素材清单格式、验证规则及测试用例；平台原生 UI 和系统监听分别实现，不为共享少量代码引入跨平台引擎。开发者构建工具可统一切图、打包素材。
+
+已静态检查上述候选的关键源文件和许可证元数据，尚未引入第三方代码或依赖，尚未编译或进行 Windows/Android 真机测试。复用时固定上游版本，记录来源路径、许可证、修改内容，核查实际依赖的许可证。
 
 ## 第一阶段验收
 
 1. 验证普通权限下能识别指定应用进入前台，显示验证窗口，并在用户取消时允许返回其他应用；确认任务管理器及退出方式仍可用。
 2. 验证九宫格整图切割、随机抽取、随机位置、严格判定（漏选和误选均失败）；用占位素材测试。
 3. 明确通过后的授权有效期及再次锁定时机，测试多窗口、切换应用、最小化、全屏和多显示器场景。
-4. 测量 Windows 实机运行占用及发布包大小；确认可接受后再进行界面设计和商品构建配置。
+4. 在 Windows 和 Android 实机测试应用选择范围、授权撤销、后台存活、锁屏、分屏/多显示器、拦截延迟及资源占用；确认未勾选的应用不受影响，再进行界面设计和商品构建配置。
 
 目前尚未实现或构建应用，尚无实机测试结果。
