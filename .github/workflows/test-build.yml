@@ -26,7 +26,7 @@ jobs:
       - run: cmake -S shared -B shared/build -A x64
       - run: cmake --build shared/build --config Release
       - run: ctest --test-dir shared/build -C Release --output-on-failure
-      - run: dotnet build windows/PuzzleAppLock.csproj -c Release
+      - run: dotnet build windows/PuzzleAppLock.csproj -c Release /p:Version=0.1.${{ github.run_number }}
       - name: Install NSIS
         shell: pwsh
         run: |
@@ -46,7 +46,7 @@ jobs:
           if (!(Test-Path $nsis)) { $nsis = Join-Path $env:ProgramFiles 'NSIS\makensis.exe' }
           if (!(Test-Path $nsis)) { throw "makensis.exe not found" }
           $setup = Join-Path $env:GITHUB_WORKSPACE "PuzzleAppLock-Windows-Setup-$env:GITHUB_RUN_ID.exe"
-          & $nsis "/DOUTPUT_FILE=$setup" "windows/installer.nsi"
+          & $nsis "/DOUTPUT_FILE=$setup" "/DBUILD_NUMBER=$env:GITHUB_RUN_NUMBER" "windows/installer.nsi"
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $setup)) { throw "Installer compilation failed" }
           # Verify the installer and uninstaller before publishing.
           $testDir = Join-Path $env:RUNNER_TEMP "PuzzleAppLockInstall"
@@ -60,7 +60,7 @@ jobs:
           $p = Start-Process "$testDir/Uninstall.exe" -ArgumentList @('/S', "_?=$testDir") -Wait -PassThru
           if ($p.ExitCode -ne 0 -or (Test-Path "$testDir/PuzzleAppLock.exe") -or (Test-Path $key)) { throw "Uninstaller smoke test failed" }
           Remove-Item "$testDir" -Recurse -Force -ErrorAction SilentlyContinue
-          $tag = "test-windows-$env:GITHUB_RUN_ID"
+          $tag = "test-windows-b$env:GITHUB_RUN_NUMBER-r$env:GITHUB_RUN_ID"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $setup --clobber
@@ -86,7 +86,24 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 ndk;27.0.12077973 cmake;3.22.1'
       - run: sdkmanager --list_installed
+      - name: Restore persistent test signing key if configured
+        env:
+          PUZZLE_TEST_KEYSTORE_BASE64: ${{ secrets.PUZZLE_TEST_KEYSTORE_BASE64 }}
+          PUZZLE_TEST_KEY_PASSWORD: ${{ secrets.PUZZLE_TEST_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PUZZLE_TEST_KEYSTORE_BASE64" ]; then
+            test -n "$PUZZLE_TEST_KEY_PASSWORD"
+            umask 077
+            key="$RUNNER_TEMP/puzzle-test.p12"
+            printf '%s' "$PUZZLE_TEST_KEYSTORE_BASE64" | base64 -d > "$key"
+            echo "PUZZLE_TEST_KEYSTORE=$key" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No persistent test signing key; APK cannot be assumed to support in-place updates."
+          fi
       - run: gradle --no-daemon -p android assembleDebug
+        env:
+          PUZZLE_TEST_KEY_PASSWORD: ${{ secrets.PUZZLE_TEST_KEY_PASSWORD }}
       - name: Publish Android test build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,7 +111,7 @@ jobs:
           set -euo pipefail
           apk="PuzzleAppLock-Android-test-${GITHUB_RUN_ID}.apk"
           cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
-          tag="test-android-${GITHUB_RUN_ID}"
+          tag="test-android-b${GITHUB_RUN_NUMBER}-r${GITHUB_RUN_ID}"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$apk" --clobber
           else

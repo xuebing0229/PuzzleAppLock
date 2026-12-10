@@ -35,13 +35,15 @@ namespace PuzzleAppLock {
    Add(panel,"刷新运行中的应用",RefreshApps);
    Add(panel,"添加其他 EXE",()=>{var d=new OpenFileDialog{Filter="应用程序|*.exe"};if(d.ShowDialog()==true){apps[d.FileName]=Path.GetFileNameWithoutExtension(d.FileName);RenderApps();}});
    panel.Children.Add(list);panel.Children.Add(enabled);panel.Children.Add(status);
+   Add(panel,"检查更新 · "+Updater.CurrentBuild,()=>new UpdateWindow(this,ExitApp).ShowDialog());
    enabled.Checked+=(s,e)=>{if(Materials.Tiles().Count<9||locked.Count==0){enabled.IsChecked=false;status.Text="请先导入至少9个图块并选择应用。";return;}if(!hook.Hooked&&!hook.TryHookGlobal()){enabled.IsChecked=false;status.Text="无法开启窗口监听。";return;}status.Text="应用锁已启用";};
    enabled.Unchecked+=(s,e)=>{granted=null;active?.Close();hook.TryUnhook();status.Text="应用锁已关闭";};
    hook.EventReceived+=(s,e)=>Dispatcher.BeginInvoke(new Action(()=>Foreground(e.WindowHandle)));
    tray.Icon=System.Drawing.SystemIcons.Application;tray.Text="拼图应用锁";tray.Visible=true;
-   var menu=new Forms.ContextMenuStrip();menu.Items.Add("打开",null,(s,e)=>{Show();Activate();});menu.Items.Add("暂停",null,(s,e)=>enabled.IsChecked=false);menu.Items.Add("退出",null,(s,e)=>{exiting=true;enabled.IsChecked=false;hook.Dispose();tray.Dispose();Application.Current.Shutdown();});tray.ContextMenuStrip=menu;tray.DoubleClick+=(s,e)=>{Show();Activate();};
+   var menu=new Forms.ContextMenuStrip();menu.Items.Add("打开",null,(s,e)=>{Show();Activate();});menu.Items.Add("暂停",null,(s,e)=>enabled.IsChecked=false);menu.Items.Add("退出",null,(s,e)=>ExitApp());tray.ContextMenuStrip=menu;tray.DoubleClick+=(s,e)=>{Show();Activate();};
    Closing+=(s,e)=>{if(!exiting){e.Cancel=true;Hide();}};RefreshApps();RefreshCounts();
   }
+  void ExitApp(){exiting=true;enabled.IsChecked=false;hook.Dispose();tray.Dispose();Application.Current.Shutdown();}
   void Add(Panel p,string text,Action action){var b=new Button{Content=text,Margin=new Thickness(0,3,0,3),Height=32};b.Click+=(s,e)=>action();p.Children.Add(b);}
   void Import(int c){var d=new OpenFileDialog{Multiselect=true,Filter="图片|*.png;*.jpg;*.jpeg;*.bmp"};if(d.ShowDialog()!=true)return;foreach(var path in d.FileNames)try{Materials.Import(path,c);}catch(Exception e){MessageBox.Show(Path.GetFileName(path)+"：导入失败："+e.Message);}RefreshCounts();}
   void RefreshCounts(){var t=Materials.Tiles();counts.Text=$"人像碎片 {t.Count(x=>x.Category==0)} · 小物 {t.Count(x=>x.Category==1)} · 固定素材 {t.Count(x=>x.Category==2)}";}

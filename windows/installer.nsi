@@ -3,6 +3,9 @@
 !include "x64.nsh"
 Unicode true
 Name "拼图应用锁 · 测试版"
+!ifndef BUILD_NUMBER
+  !define BUILD_NUMBER "0"
+!endif
 !ifndef OUTPUT_FILE
   !define OUTPUT_FILE "PuzzleAppLock-Setup.exe"
 !endif
@@ -27,6 +30,7 @@ ShowUninstDetails show
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
 !macro CheckRunning
+  Sleep 1200
   checkRunning:
     System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "PuzzleAppLock.Test") p.r0'
     StrCmp $0 0 notRunning
@@ -71,7 +75,7 @@ Section "安装"
   CreateShortCut "$SMPROGRAMS\拼图应用锁\卸载拼图应用锁.lnk" "$INSTDIR\Uninstall.exe"
   CreateShortCut "$DESKTOP\拼图应用锁.lnk" "$INSTDIR\PuzzleAppLock.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PuzzleAppLock" "DisplayName" "拼图应用锁（测试版）"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PuzzleAppLock" "DisplayVersion" "0.1.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PuzzleAppLock" "DisplayVersion" "0.1.${BUILD_NUMBER}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PuzzleAppLock" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PuzzleAppLock" "DisplayIcon" "$INSTDIR\PuzzleAppLock.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PuzzleAppLock" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'

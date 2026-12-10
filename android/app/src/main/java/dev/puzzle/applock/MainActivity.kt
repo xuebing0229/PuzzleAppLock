@@ -27,6 +27,8 @@ class MainActivity:Activity(){
   val homes=packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0).map{it.activityInfo.packageName}.toSet()
   val apps=packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0).distinctBy{it.activityInfo.packageName}.filter{val p=it.activityInfo.packageName;p!=own&&p !in homes&&p!="com.android.settings"&&!p.contains("packageinstaller")&&!p.contains("permissioncontroller")}.sortedBy{it.loadLabel(packageManager).toString()}
   apps.forEach{info->val p=info.activityInfo.packageName;panel.addView(CheckBox(this).apply{text=info.loadLabel(packageManager).toString();isChecked=p in selected();setOnCheckedChangeListener{_,on->val s=selected().toMutableSet();if(on)s.add(p)else s.remove(p);prefs.edit().putStringSet("locked",s).apply()}})}
+  heading("测试版更新")
+  button("检查更新 · "+TestUpdater.currentBuild(this)){TestUpdater.show(this)}
   heading("应用锁控制")
   button("授权应用使用情况"){startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))}
   button("授权悬浮窗"){startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")))}

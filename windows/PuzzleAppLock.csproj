@@ -7,6 +7,8 @@
     <AssemblyName>PuzzleAppLock</AssemblyName><Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Web.Extensions" />
     <PackageReference Include="WinEventHook" Version="0.3.6" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="All"/>
     <None Include="..\shared\build\Release\puzzle.dll" Link="puzzle.dll" CopyToOutputDirectory="PreserveNewest"/>
