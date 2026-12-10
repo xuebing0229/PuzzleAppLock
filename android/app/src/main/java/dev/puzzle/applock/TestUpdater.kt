@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.os.Build
-import android.text.InputType
 import android.widget.*
 import androidx.core.content.FileProvider
 import org.json.JSONArray
@@ -15,27 +14,27 @@ import javax.net.ssl.HttpsURLConnection
 import java.security.MessageDigest
 internal object TestUpdater {
  private const val API="https://api.github.com/repos/xuebing0229/PuzzleAppLock"
- private data class Update(val build:Int,val id:Long,val size:Long,val hash:String)
+ private data class Update(val build:Int,val url:String,val size:Long,val hash:String)
  @Suppress("DEPRECATION")
  fun currentBuild(c:Context)=c.packageManager.getPackageInfo(c.packageName,0).versionCode
- private fun connect(path:String,token:String,binary:Boolean=false):HttpsURLConnection {
+ private fun connect(path:String):HttpsURLConnection {
   var url=URL(path)
   repeat(6){
    require(url.protocol=="https"&&(url.host=="api.github.com"||url.host=="github.com"||url.host.endsWith(".githubusercontent.com"))){"更新地址不受信任"}
    val c=(url.openConnection() as HttpsURLConnection).apply{
     instanceFollowRedirects=false;connectTimeout=15000;readTimeout=30000
     setRequestProperty("User-Agent","PuzzleAppLock-Test-Updater/1");setRequestProperty("Cache-Control","no-cache")
-    if(url.host=="api.github.com"){setRequestProperty("Authorization","Bearer $token");setRequestProperty("Accept",if(binary)"application/octet-stream" else "application/vnd.github+json");setRequestProperty("X-GitHub-Api-Version","2022-11-28")}
+    if(url.host=="api.github.com"){setRequestProperty("Accept","application/vnd.github+json");setRequestProperty("X-GitHub-Api-Version","2022-11-28")}
    }
    val code=c.responseCode
    if(code in 300..399){val location=c.getHeaderField("Location");c.disconnect();require(!location.isNullOrBlank()){"更新地址重定向失败"};url=URL(url,location)}
    else if(code in 200..299)return c
-   else{c.disconnect();error("更新服务返回 HTTP $code，请检查网络或只读授权")}
+   else{c.disconnect();error("更新服务返回 HTTP $code，请检查网络；若返回 404，请确认仓库已公开")}
   }
   error("更新地址重定向过多")
  }
- private fun check(token:String,current:Int):Update?{
-  val c=connect("$API/releases?per_page=100",token)
+ private fun check(current:Int):Update?{
+  val c=connect("$API/releases?per_page=100")
   val json=try{JSONArray(c.inputStream.bufferedReader().use{it.readText()})}finally{c.disconnect()}
   var best:Update?=null
   for(i in 0 until json.length()){
@@ -48,16 +47,16 @@ internal object TestUpdater {
     val a=assets.getJSONObject(j);if(a.optString("name")!="PuzzleAppLock-Android-test-"+m.groupValues[2]+".apk")continue
     val digest=a.optString("digest");if(!Regex("^sha256:[0-9a-fA-F]{64}$").matches(digest))continue
     val size=a.optLong("size");if(size<=0||size>50L*1024*1024)continue
-    best=Update(build,a.getLong("id"),size,digest.substring(7))
+    best=Update(build,"https://github.com/xuebing0229/PuzzleAppLock/releases/download/"+r.optString("tag_name")+"/"+a.optString("name"),size,digest.substring(7))
    }
   }
   return best
  }
- private fun download(c:Context,u:Update,token:String,progress:(Int)->Unit):File{
+ private fun download(c:Context,u:Update,progress:(Int)->Unit):File{
   val dir=File(c.filesDir,"updates").apply{mkdirs()}
   val target=File(dir,"PuzzleAppLock-"+u.build+".apk");val part=File(dir,target.name+".part")
   try{
-   val connection=connect("$API/releases/assets/"+u.id,token,true)
+   val connection=connect(u.url)
    val sha=MessageDigest.getInstance("SHA-256");var total=0L
    try{connection.inputStream.use{input->part.outputStream().use{output->
     val buffer=ByteArray(32768);while(true){val n=input.read(buffer);if(n<0)break;total+=n;check(total<=u.size){"更新文件大小不符"};sha.update(buffer,0,n);output.write(buffer,0,n);progress((total*100/u.size).toInt())}
@@ -94,25 +93,23 @@ internal object TestUpdater {
  fun show(a:Activity){
   val p=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(24,16,24,16)}
   p.addView(TextView(a).apply{text="当前测试构建："+currentBuild(a)})
-  val token=EditText(a).apply{hint="GitHub 只读令牌（仅本次使用）";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD;importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO}
   val status=TextView(a);val progress=ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal).apply{max=100}
   val checkButton=Button(a).apply{text="检查更新"};val downloadButton=Button(a).apply{text="下载并安装";isEnabled=false}
-  p.addView(token);p.addView(checkButton);p.addView(status);p.addView(progress);p.addView(downloadButton)
+  p.addView(checkButton);p.addView(status);p.addView(progress);p.addView(downloadButton)
   var info:Update?=null;var downloaded:File?=null;var busy=false
   val dialog=AlertDialog.Builder(a).setTitle("测试版更新").setView(p).setNegativeButton("关闭",null).create()
   dialog.show()
-  fun state(v:Boolean){busy=v;dialog.setCancelable(!v);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled=!v;token.isEnabled=!v;checkButton.isEnabled=!v;downloadButton.isEnabled=!v&&info!=null}
+  fun state(v:Boolean){busy=v;dialog.setCancelable(!v);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled=!v;checkButton.isEnabled=!v;downloadButton.isEnabled=!v&&info!=null}
   fun report(t:String){if(!a.isFinishing&&!a.isDestroyed)status.text=t}
   checkButton.setOnClickListener{
-   val key=token.text.toString().trim();if(key.isBlank()){report("请输入仅具有本仓库 Contents 读取权限的 GitHub 令牌");return@setOnClickListener}
    info=null;downloaded=null;downloadButton.text="下载并安装";progress.progress=0;state(true);report("正在检查…")
-   Thread{try{val latest=check(key,currentBuild(a));a.runOnUiThread{info=latest;report(if(latest==null)"已经是最新测试版，或暂无已发布的新构建" else "发现测试版 "+latest.build);state(false)}}catch(e:Exception){a.runOnUiThread{report("检查失败："+e.message);state(false)}}}.start()
+   Thread{try{val latest=check(currentBuild(a));a.runOnUiThread{info=latest;report(if(latest==null)"已经是最新测试版，或暂无已发布的新构建" else "发现测试版 "+latest.build);state(false)}}catch(e:Exception){a.runOnUiThread{report("检查失败："+e.message);state(false)}}}.start()
   }
   downloadButton.setOnClickListener{
    val u=info?:return@setOnClickListener
    downloaded?.let{try{install(a,it,u.build)}catch(e:Exception){report(e.message?:"安装失败")};return@setOnClickListener}
-   val key=token.text.toString().trim();state(true);report("正在下载…")
-   Thread{try{val f=download(a,u,key){n->a.runOnUiThread{progress.progress=n}}
+   state(true);report("正在下载…")
+   Thread{try{val f=download(a,u){n->a.runOnUiThread{progress.progress=n}}
     a.runOnUiThread{downloaded=f;downloadButton.text="安装已下载更新";state(false);report("下载校验通过");try{install(a,f,u.build)}catch(e:Exception){report(e.message?:"安装失败")}}
    }catch(e:Exception){a.runOnUiThread{report("更新失败："+e.message);state(false)}}}.start()
   }

@@ -1,6 +1,6 @@
 # PuzzleAppLock
 
-面向 Windows 和 Android 的轻量级本地图片验证应用锁。仓库保持私有；最终商品名称待定。
+面向 Windows 和 Android 的轻量级本地图片验证应用锁。仓库作为公开测试版源码及安装包更新源；最终商品名称待定。
 
 ## 已确认的产品规则
 
@@ -67,7 +67,7 @@
 - android/：Kotlin 原生测试端（Android 8+，目标 API 35），从系统启动器应用列表勾选，使用情况访问及悬浮窗授权后手动开启后台服务。
 - shared/：实际共享的 C 出题、判定和切割边界核心；平台仅做薄绑定和原生图片/UI 处理。测试版允许零个/九个正确项，暂不限制比例。
 - 测试版导入、预览、清空素材；暂未实现单张管理、内置主题打包、自动启动或精细重新锁定设置。通过后暂按当前前台应用会话授权，离开再验证。Windows 暂仅支持普通桌面 EXE，不承诺 UWP、提权窗口或全屏/多屏覆盖；Android 暂未实测国产系统保活。
-- GitHub Actions 构建 Windows EXE 安装包和 Android debug APK，成功后分别发布到私有仓库 Releases（测试预发行版），不上传 Actions Artifacts；关闭 Gradle Actions 缓存写入。当前代码未经过真机验证；在构建结果出来前不宣称可安装运行。
+- GitHub Actions 构建 Windows EXE 安装包和 Android debug APK，成功后分别发布到本仓库 Releases（测试预发行版），不上传 Actions Artifacts；关闭 Gradle Actions 缓存写入。当前代码未经过真机验证；在构建结果出来前不宣称可安装运行。
 
 ## Windows 安装与卸载
 
@@ -77,6 +77,6 @@
 
 参考冒险者公会当前 flutter-client 的 lib/core/update 下的 updater、coordinator 和 manifest：以构建号判断更新、识别测试渠道、下载进度、大小及 SHA-256 校验、原生安装。两端使用相同发布标签协议：test-<platform>-b<build>-r<run_id>，构建号由 GitHub Actions run_number 注入 Android versionCode 和 Windows assembly version。仅匹配当前平台的新构建及精确安装包名；使用 GitHub release asset 的 size/digest。原先不含 build 的发布标签不参与更新。暂不复制 Flutter 的 ZIP 覆盖脚本：Windows 继续通过 NSIS 安装向导，退出自身后覆盖原安装目录；Android 使用 FileProvider 和系统安装器，先验证包名、版本和签名。
 
-仓库继续保持私有。不把令牌写进程序、源码或发布包；检查时用户在应用内临时输入仅授予 PuzzleAppLock 仓库 Contents: Read-only 的 fine-grained PAT，授权只发往 GitHub API，不转发到资源下载域名。暂不持久化令牌。现阶段没有匿名下载通道，也未向冒险者公会的公开 release-files 发布任何内容。更新由用户点击触发，暂不后台自动检查、不含暂停/断点续传（目前安装包较小）。未提供 Windows 安装包代码签名。
+更新源直接使用本仓库公开 GitHub Releases，无需登录或令牌；用户将仓库设置为 Public 后匿名接口即可访问。安装包从同仓库固定 release 标签和文件名下载，不再设置单独分发仓库。禁止将签名密钥、商业素材、令牌提交到公开仓库。更新由用户点击触发，暂不后台自动检查、不含暂停/断点续传（目前安装包较小）。未提供 Windows 安装包代码签名。
 
 Android 固定测试签名是覆盖安装的前提：在仓库 Actions secrets 设置 PUZZLE_TEST_KEYSTORE_BASE64（PKCS12，别名 puzzle-test）和 PUZZLE_TEST_KEY_PASSWORD。未配置则仍构建临时 debug APK，不能保证跨构建覆盖安装；签名不匹配时应用内明确拒绝安装，不要求自动卸载。签名密钥不提交仓库，未来应保留独立备份。已有临时签名版本无法保证保留素材迁移；需先处理迁移后再切换固定签名。

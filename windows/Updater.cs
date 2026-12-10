@@ -15,14 +15,14 @@ using System.Windows;
 using System.Windows.Controls;
 namespace PuzzleAppLock {
  internal sealed class UpdateInfo {
-  internal int Build; internal long Id,Size; internal string Hash;
+  internal int Build; internal long Size; internal string Hash,Url;
  }
  internal static class Updater {
   const string Api="https://api.github.com/repos/xuebing0229/PuzzleAppLock";
   internal static int CurrentBuild=>Assembly.GetExecutingAssembly().GetName().Version.Build;
   static readonly HttpClient Client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(45)};
   static bool Allowed(Uri u)=>u.Scheme=="https"&&(u.Host=="api.github.com"||u.Host=="github.com"||u.Host.EndsWith(".githubusercontent.com",StringComparison.OrdinalIgnoreCase));
-  static async Task<HttpResponseMessage> Get(string url,string token,bool binary=false){
+  static async Task<HttpResponseMessage> Get(string url){
    var uri=new Uri(url);
    for(int i=0;i<6;i++){
     if(!Allowed(uri))throw new InvalidOperationException("更新地址不受信任。");
@@ -30,20 +30,19 @@ namespace PuzzleAppLock {
      req.Headers.UserAgent.ParseAdd("PuzzleAppLock-Test-Updater/1");
      req.Headers.CacheControl=new CacheControlHeaderValue{NoCache=true};
      if(uri.Host=="api.github.com"){
-      req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
-      req.Headers.Accept.ParseAdd(binary?"application/octet-stream":"application/vnd.github+json");
+      req.Headers.Accept.ParseAdd("application/vnd.github+json");
       req.Headers.Add("X-GitHub-Api-Version","2022-11-28");
      }
      var res=await Client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead);
      if((int)res.StatusCode>=300&&(int)res.StatusCode<400&&res.Headers.Location!=null){uri=new Uri(uri,res.Headers.Location);res.Dispose();continue;}
-     if(!res.IsSuccessStatusCode){var status=(int)res.StatusCode;res.Dispose();throw new InvalidOperationException("更新服务返回 HTTP "+status+"，请检查网络或只读授权。");}
+     if(!res.IsSuccessStatusCode){var status=(int)res.StatusCode;res.Dispose();throw new InvalidOperationException("更新服务返回 HTTP "+status+"，请检查网络；若返回 404，请确认仓库已公开。");}
      return res;
     }
    }
    throw new InvalidOperationException("更新地址重定向过多。");
   }
-  internal static async Task<UpdateInfo> Check(string token){
-   using(var r=await Get(Api+"/releases?per_page=100",token)){
+  internal static async Task<UpdateInfo> Check(){
+   using(var r=await Get(Api+"/releases?per_page=100")){
     var data=new JavaScriptSerializer().DeserializeObject(await r.Content.ReadAsStringAsync()) as object[];
     UpdateInfo best=null;
     foreach(var raw in data??new object[0]){
@@ -58,17 +57,17 @@ namespace PuzzleAppLock {
       var digest=asset.ContainsKey("digest")?asset["digest"] as string:null;
       if(digest==null||!Regex.IsMatch(digest,@"^sha256:[0-9a-fA-F]{64}$"))continue;
       long size=Convert.ToInt64(asset["size"]);if(size<=0||size>50*1024*1024)continue;
-      best=new UpdateInfo{Build=build,Id=Convert.ToInt64(asset["id"]),Size=size,Hash=digest.Substring(7)};
+      best=new UpdateInfo{Build=build,Url="https://github.com/xuebing0229/PuzzleAppLock/releases/download/"+release["tag_name"]+"/"+asset["name"],Size=size,Hash=digest.Substring(7)};
      }
     }
     return best;
    }
   }
-  internal static async Task<string> Download(UpdateInfo info,string token,Action<int> progress){
+  internal static async Task<string> Download(UpdateInfo info,Action<int> progress){
    var dir=Path.Combine(Materials.Root,"updates");Directory.CreateDirectory(dir);
    var target=Path.Combine(dir,"PuzzleAppLock-Setup-"+info.Build+".exe");var part=target+".part";
    try{
-    using(var r=await Get(Api+"/releases/assets/"+info.Id,token,true))
+    using(var r=await Get(info.Url))
     using(var input=await r.Content.ReadAsStreamAsync())
     using(var output=File.Create(part)){
      var buf=new byte[32768];long total=0;
@@ -84,7 +83,6 @@ namespace PuzzleAppLock {
   }
  }
  internal sealed class UpdateWindow:Window{
-  readonly PasswordBox token=new PasswordBox();
   readonly TextBlock status=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,10)};
   readonly ProgressBar progress=new ProgressBar{Height=8,Minimum=0,Maximum=100};
   readonly Button check=new Button{Content="检查更新",Height=36};
@@ -94,19 +92,17 @@ namespace PuzzleAppLock {
    Owner=owner;Title="测试版更新";Width=420;SizeToContent=SizeToContent.Height;WindowStartupLocation=WindowStartupLocation.CenterOwner;
    var p=new StackPanel{Margin=new Thickness(16)};Content=p;
    p.Children.Add(new TextBlock{Text="当前测试构建："+Updater.CurrentBuild});
-   p.Children.Add(new TextBlock{Text="私有仓库只读令牌（仅本次检查使用）",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,5)});
-   p.Children.Add(token);p.Children.Add(check);p.Children.Add(status);p.Children.Add(progress);p.Children.Add(download);
+   p.Children.Add(check);p.Children.Add(status);p.Children.Add(progress);p.Children.Add(download);
    Closing+=(s,e)=>{if(busy)e.Cancel=true;};
    check.Click+=async(s,e)=>{
-    if(string.IsNullOrWhiteSpace(token.Password)){status.Text="请输入仅具有本仓库 Contents 读取权限的 GitHub 令牌。";return;}
     SetBusy(true);info=null;status.Text="正在检查…";progress.Value=0;
-    try{info=await Updater.Check(token.Password.Trim());status.Text=info==null?"已经是最新测试版，或暂无已发布的新构建。":"发现测试版 "+info.Build+"，是否下载？";}
+    try{info=await Updater.Check();status.Text=info==null?"已经是最新测试版，或暂无已发布的新构建。":"发现测试版 "+info.Build+"，是否下载？";}
     catch(Exception ex){status.Text="检查失败："+ex.Message;}
     finally{SetBusy(false);}
    };
    download.Click+=async(s,e)=>{
     if(info==null)return;SetBusy(true);status.Text="正在下载…";
-    try{var file=await Updater.Download(info,token.Password.Trim(),n=>progress.Value=n);status.Text="校验通过。";
+    try{var file=await Updater.Download(info,n=>progress.Value=n);status.Text="校验通过。";
      if(MessageBox.Show(this,"更新将退出应用锁并打开安装向导，是否继续？","安装更新",MessageBoxButton.YesNo)==MessageBoxResult.Yes){
       Process.Start(new ProcessStartInfo(file){UseShellExecute=true});busy=false;exit();return;
      }
@@ -114,6 +110,6 @@ namespace PuzzleAppLock {
     finally{SetBusy(false);}
    };
   }
-  void SetBusy(bool value){busy=value;token.IsEnabled=!value;check.IsEnabled=!value;download.IsEnabled=!value&&info!=null;}
+  void SetBusy(bool value){busy=value;check.IsEnabled=!value;download.IsEnabled=!value&&info!=null;}
  }
 }
