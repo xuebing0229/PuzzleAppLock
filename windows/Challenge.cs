@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -11,13 +13,18 @@ namespace PuzzleAppLock {
   internal Challenge(string title){
    Title=title;Width=420;SizeToContent=SizeToContent.Height;WindowStartupLocation=WindowStartupLocation.CenterScreen;ResizeMode=ResizeMode.NoResize;Topmost=true;
    var panel=new StackPanel{Margin=new Thickness(16)};Content=panel;
-   panel.Children.Add(new TextBlock{Text="请选择所有人像碎片和相关小物",FontSize=20,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8)});
+   panel.Children.Add(new TextBlock{Text=ReadPrompt(),FontSize=20,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8)});
    panel.Children.Add(grid);panel.Children.Add(message);
    var submit=new Button{Content="验证",Height=40,Margin=new Thickness(0,8,0,0)};
    submit.Click+=(s,e)=>{if(Core.Matches(answer,selected)){Passed=true;Close();}else{Reload();message.Text="验证未通过，请重试。";}};
    panel.Children.Add(submit);
-   var cancel=new Button{Content="取消 / 返回",Height=32,Margin=new Thickness(0,5,0,0)};cancel.Click+=(s,e)=>Close();panel.Children.Add(cancel);
+   var cancel=new Button{Content="返回",Height=32,Margin=new Thickness(0,5,0,0)};cancel.Click+=(s,e)=>Close();panel.Children.Add(cancel);
    Reload();
+  }
+  static string ReadPrompt(){
+   using(var stream=typeof(Challenge).Assembly.GetManifestResourceStream("PuzzleAppLock.ChallengePrompt.txt"))
+   using(var reader=new StreamReader(stream,Encoding.UTF8))
+    return reader.ReadToEnd().Trim();
   }
   void Reload(){
    grid.Children.Clear();selected=0;var tiles=Materials.Tiles();var indices=Core.Draw(tiles.Count);answer=Core.Answer(tiles.Select(t=>t.Category).ToArray(),indices);

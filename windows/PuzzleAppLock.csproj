@@ -7,6 +7,7 @@
     <AssemblyName>PuzzleAppLock</AssemblyName><Version>0.1.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\shared\config\challenge_prompt.txt" LogicalName="PuzzleAppLock.ChallengePrompt.txt" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Web.Extensions" />
     <PackageReference Include="WinEventHook" Version="0.3.6" />

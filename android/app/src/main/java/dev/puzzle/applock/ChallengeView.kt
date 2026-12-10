@@ -26,11 +26,11 @@ class ChallengeView(context:Context,private val materials:Materials,private val 
  private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
  init{
   orientation=VERTICAL;setPadding(dp(16),dp(16),dp(16),dp(16));setBackgroundColor(Color.WHITE)
-  addView(TextView(context).apply{text="请选择所有人像碎片和相关小物";textSize=22f;setTextColor(Color.BLACK)})
+  addView(TextView(context).apply{text=context.assets.open("challenge_prompt.txt").bufferedReader(Charsets.UTF_8).use{it.readText().trim()};textSize=22f;setTextColor(Color.BLACK)})
   addView(grid,LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT).apply{gravity=Gravity.CENTER_HORIZONTAL})
   addView(message)
   addView(Button(context).apply{text="验证";setOnClickListener{if(Core.matches(answer,selected))passed()else{reload();message.text="验证未通过，请重试。"}}})
-  addView(Button(context).apply{text="取消 / 返回";setOnClickListener{cancel()}})
+  addView(Button(context).apply{text="返回";setOnClickListener{cancel()}})
   reload()
  }
  private fun reload(){
