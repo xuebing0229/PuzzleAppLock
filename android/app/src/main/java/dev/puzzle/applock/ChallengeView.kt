@@ -1,5 +1,7 @@
 package dev.puzzle.applock
 import android.content.Context
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.widget.*
@@ -33,11 +35,17 @@ class ChallengeView(context:Context,private val materials:Materials,private val 
   addView(Button(context).apply{text="返回";setOnClickListener{cancel()}})
   reload()
  }
+ private fun bounce(tile:View){
+  ObjectAnimator.ofPropertyValuesHolder(tile,
+   PropertyValuesHolder.ofFloat(View.SCALE_X,tile.scaleX,0.92f,1.015f,1f),
+   PropertyValuesHolder.ofFloat(View.SCALE_Y,tile.scaleY,0.92f,1.015f,1f)
+  ).apply{duration=210;setAutoCancel(true);start()}
+ }
  private fun reload(){
   grid.removeAllViews();selected=0
   val tiles=materials.tiles();val indices=Core.draw(tiles);answer=Core.answer(tiles.map{it.category}.toIntArray(),indices)
   for(i in 0..8){val bit=1 shl i
-   val image=ImageView(context).apply{scaleType=ImageView.ScaleType.CENTER_CROP;setImageBitmap(BitmapFactory.decodeFile(tiles[indices[i]].file.path));setPadding(dp(3),dp(3),dp(3),dp(3));setBackgroundColor(Color.WHITE);contentDescription="图块 ${i+1}";setOnClickListener{selected=selected xor bit;setBackgroundColor(if(selected and bit!=0)0xff2277dd.toInt() else Color.WHITE);isSelected=selected and bit!=0}}
+   val image=ImageView(context).apply{scaleType=ImageView.ScaleType.CENTER_CROP;setImageBitmap(BitmapFactory.decodeFile(tiles[indices[i]].file.path));setPadding(dp(3),dp(3),dp(3),dp(3));setBackgroundColor(Color.WHITE);contentDescription="图块 ${i+1}";setOnClickListener{selected=selected xor bit;setBackgroundColor(if(selected and bit!=0)0xff2277dd.toInt() else Color.WHITE);isSelected=selected and bit!=0;bounce(this)}}
    grid.addView(image,GridLayout.LayoutParams(GridLayout.spec(i/3),GridLayout.spec(i%3)).apply{width=0;height=0;setGravity(Gravity.CENTER)})
   }
  }
