@@ -121,7 +121,7 @@ class LockService:Service(){
   // ScrollView fills the viewport when content is short; gravity centers the whole challenge.
   // If content exceeds the viewport, retain its natural height and allow scrolling.
   challenge.gravity=Gravity.CENTER_VERTICAL
-  container.addView(challenge,ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+  container.addView(challenge,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   val p=WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.OPAQUE)
   try{wm.addView(container,p)}catch(e:Exception){diagnostic="验证窗口添加失败："+(e.message?:e.javaClass.simpleName);throw e}
   overlay=container;shownFor=pkg
