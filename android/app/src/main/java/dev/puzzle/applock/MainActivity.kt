@@ -242,8 +242,8 @@ class MainActivity:Activity(){
   if(::overlayButton.isInitialized)overlayButton.text=if(Settings.canDrawOverlays(this))"悬浮窗 · 已授权" else "授权悬浮窗"
  }
  private fun requestStartLock(){
-  if(materials.tiles().size<9||selected().isEmpty()){
-   refreshSettings();toast("请先准备至少9个图块并选择应用");return
+  if(!Core.ready(materials.tiles())||selected().isEmpty()){
+   refreshSettings();toast("请先导入至少1张人像和2张小物，并选择应用");return
   }
   if(!LockService.hasUsage(this)||!Settings.canDrawOverlays(this)){
    refreshSettings();prompted.clear();guidePermissions();return
@@ -297,7 +297,7 @@ class MainActivity:Activity(){
   panel.addView(title("测试"))
   panel.addView(section("验证素材"))
   summary=label("");panel.addView(summary)
-  listOf("人像","小物","固定素材").forEachIndexed{i,name->importButtons.add(button(panel,"导入"+name){pickImages(i)})}
+  listOf("人像","小物").forEachIndexed{i,name->importButtons.add(button(panel,"导入"+name){pickImages(i)})}
   importButtons.add(button(panel,"清空素材"){
    AlertDialog.Builder(this).setMessage("确定清空所有素材？").setNegativeButton("取消",null)
     .setPositiveButton("清空"){_,_->stopService(Intent(this,LockService::class.java));materials.clear();refreshMaterials()}.show()
@@ -317,7 +317,7 @@ class MainActivity:Activity(){
  private fun refreshMaterials(){
   if(!::summary.isInitialized)return
   val t=materials.tiles()
-  summary.text="人像碎片 ${t.count{it.category==0}} · 小物 ${t.count{it.category==1}} · 固定素材 ${t.count{it.category==2}}"
+  summary.text="人像碎片 ${t.count{it.category==0}} · 小物 ${t.count{it.category==1}}"
   importButtons.forEach{it.isEnabled=!importBusy}
  }
  private fun pickImages(category:Int){
@@ -363,7 +363,7 @@ class MainActivity:Activity(){
  private fun toast(t:String)=Toast.makeText(this,t,Toast.LENGTH_SHORT).show()
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
   super.onActivityResult(requestCode,resultCode,data)
-  if(requestCode !in 100..102||resultCode!=RESULT_OK||data==null||importBusy)return
+  if(requestCode !in 100..101||resultCode!=RESULT_OK||data==null||importBusy)return
   val uris=if(data.clipData!=null)(0 until data.clipData!!.itemCount).map{data.clipData!!.getItemAt(it).uri}else listOfNotNull(data.data)
   val category=requestCode-100
   importBusy=true;refreshMaterials()

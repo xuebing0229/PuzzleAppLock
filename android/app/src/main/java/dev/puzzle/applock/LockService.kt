@@ -42,7 +42,7 @@ class LockService:Service(){
    val locked=prefs.getStringSet("locked",emptySet())?:emptySet()
    val pkg=foreground
    if(pkg==null||pkg==packageName||pkg !in locked||pkg==granted)hide()
-   else if(overlay==null&&materials.tiles().size>=9)show(pkg)
+   else if(overlay==null&&Core.ready(materials.tiles()))show(pkg)
   }catch(e:Exception){hide();stopSelf();return}
   handler.postDelayed(this,250)
  }}

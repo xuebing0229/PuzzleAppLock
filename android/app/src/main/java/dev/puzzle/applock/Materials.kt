@@ -7,7 +7,7 @@ import java.io.File
 import java.util.UUID
 data class Tile(val file:File,val category:Int)
 class Materials(private val context:Context){
- val names=listOf("portrait","item","decoy")
+ val names=listOf("portrait","item")
  fun tiles()=names.flatMapIndexed{i,name->File(context.filesDir,name).listFiles()?.filter{it.extension=="png"}?.sortedBy{it.name}?.map{Tile(it,i)} ?: emptyList()}
  fun clear(){names.forEach{File(context.filesDir,it).deleteRecursively()}}
  fun import(uri:Uri,category:Int){

@@ -6,8 +6,11 @@
 #define API __attribute__((visibility("default")))
 #endif
 #define PUZZLE_SIZE 9
-/* Draw nine distinct indices. Each random offset is in [0, remaining). */
-API int puzzle_draw(int count, const int32_t *offsets, int32_t *out);
+/* Portraits: group_count consecutive groups of nine indices; items: distinct indices.
+ * Offsets: group, ratio, seven portrait offsets, three item offsets, nine shuffle offsets.
+ * Each offset is uniformly sampled by the platform within the corresponding bound. */
+#define PUZZLE_OFFSETS 21
+API int puzzle_draw(int group_count, const int32_t *portraits, int item_count, const int32_t *items, const int32_t *offsets, int32_t *out);
 API int puzzle_answer(const int32_t *categories, const int32_t *indices);
 API int puzzle_matches(int answer, int selection);
 API int puzzle_edge(int length, int edge);

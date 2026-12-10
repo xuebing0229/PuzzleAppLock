@@ -7,7 +7,7 @@ namespace PuzzleAppLock {
  internal sealed class Tile {internal string Path;internal int Category;}
  internal static class Materials {
   internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PuzzleAppLock");
-  internal static readonly string[] Names={"portrait","item","decoy"};
+  internal static readonly string[] Names={"portrait","item"};
   internal static List<Tile> Tiles()=>Names.SelectMany((name,i)=>Directory.Exists(Path.Combine(Root,name))?Directory.GetFiles(Path.Combine(Root,name),"*.png").Select(p=>new Tile{Path=p,Category=i}):Enumerable.Empty<Tile>()).ToList();
   internal static BitmapSource Load(string path){var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.UriSource=new Uri(path);image.DecodePixelWidth=1200;image.EndInit();image.Freeze();return image;}
   internal static void Import(string path,int category){

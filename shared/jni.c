@@ -1,9 +1,18 @@
 #include <jni.h>
 #include "puzzle.h"
-JNIEXPORT jintArray JNICALL Java_dev_puzzle_applock_Core_draw(JNIEnv *e,jobject o,jint count,jintArray offsets){
-    if((*e)->GetArrayLength(e,offsets)!=9) return NULL;
-    jint in[9],out[9];(*e)->GetIntArrayRegion(e,offsets,0,9,in);
-    if(!puzzle_draw(count,in,out))return NULL;
+JNIEXPORT jintArray JNICALL Java_dev_puzzle_applock_Core_drawNative(JNIEnv *e,jobject o,jintArray portraits,jintArray items,jintArray offsets){
+    jint p=(*e)->GetArrayLength(e,portraits), n=(*e)->GetArrayLength(e,items);
+    if(p%9 || p<9 || n<2 || (*e)->GetArrayLength(e,offsets)!=PUZZLE_OFFSETS) return NULL;
+    jint in[PUZZLE_OFFSETS],out[9];
+    (*e)->GetIntArrayRegion(e,offsets,0,PUZZLE_OFFSETS,in);
+    jint *pp=(*e)->GetIntArrayElements(e,portraits,NULL);
+    if(!pp)return NULL;
+    jint *ip=(*e)->GetIntArrayElements(e,items,NULL);
+    if(!ip){(*e)->ReleaseIntArrayElements(e,portraits,pp,JNI_ABORT);return NULL;}
+    int ok=puzzle_draw(p/9,pp,n,ip,in,out);
+    (*e)->ReleaseIntArrayElements(e,portraits,pp,JNI_ABORT);
+    (*e)->ReleaseIntArrayElements(e,items,ip,JNI_ABORT);
+    if(!ok)return NULL;
     jintArray result=(*e)->NewIntArray(e,9);
     if(result)(*e)->SetIntArrayRegion(e,result,0,9,out);
     return result;

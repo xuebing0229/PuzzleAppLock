@@ -35,7 +35,7 @@ class ChallengeView(context:Context,private val materials:Materials,private val 
  }
  private fun reload(){
   grid.removeAllViews();selected=0
-  val tiles=materials.tiles();val indices=Core.draw(tiles.size);answer=Core.answer(tiles.map{it.category}.toIntArray(),indices)
+  val tiles=materials.tiles();val indices=Core.draw(tiles);answer=Core.answer(tiles.map{it.category}.toIntArray(),indices)
   for(i in 0..8){val bit=1 shl i
    val image=ImageView(context).apply{scaleType=ImageView.ScaleType.CENTER_CROP;setImageBitmap(BitmapFactory.decodeFile(tiles[indices[i]].file.path));setPadding(dp(3),dp(3),dp(3),dp(3));setBackgroundColor(Color.WHITE);contentDescription="图块 ${i+1}";setOnClickListener{selected=selected xor bit;setBackgroundColor(if(selected and bit!=0)0xff2277dd.toInt() else Color.WHITE);isSelected=selected and bit!=0}}
    grid.addView(image,GridLayout.LayoutParams(GridLayout.spec(i/3),GridLayout.spec(i%3)).apply{width=0;height=0;setGravity(Gravity.CENTER)})
