@@ -35,7 +35,7 @@ namespace PuzzleAppLock {
    Add(panel,"刷新运行中的应用",RefreshApps);
    Add(panel,"添加其他 EXE",()=>{var d=new OpenFileDialog{Filter="应用程序|*.exe"};if(d.ShowDialog()==true){apps[d.FileName]=Path.GetFileNameWithoutExtension(d.FileName);RenderApps();}});
    panel.Children.Add(list);panel.Children.Add(enabled);panel.Children.Add(status);
-   Add(panel,"检查更新 · "+Updater.CurrentBuild,()=>new UpdateWindow(this,ExitApp).ShowDialog());
+   panel.Children.Add(new UpdateCard(this,ExitApp));
    enabled.Checked+=(s,e)=>{if(!Core.Ready(Materials.Tiles())||locked.Count==0){enabled.IsChecked=false;status.Text="请先导入至少1张人像和2张小物，并选择应用。";return;}if(!hook.Hooked&&!hook.TryHookGlobal()){enabled.IsChecked=false;status.Text="无法开启窗口监听。";return;}status.Text="应用锁已启用";};
    enabled.Unchecked+=(s,e)=>{granted=null;active?.Close();hook.TryUnhook();status.Text="应用锁已关闭";};
    hook.EventReceived+=(s,e)=>Dispatcher.BeginInvoke(new Action(()=>Foreground(e.WindowHandle)));

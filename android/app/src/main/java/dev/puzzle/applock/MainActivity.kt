@@ -97,12 +97,15 @@ class MainActivity:Activity(){
  }
  override fun onResume(){
   super.onResume()
+  TestUpdater.onResume(this)
   refreshSettings()
   if(::root.isInitialized)root.post{guidePermissions()}
  }
+ override fun onPause(){TestUpdater.onPause();super.onPause()}
  override fun onDestroy(){
   permissionDialog?.dismiss()
   unregisterReceiver(serviceState)
+  TestUpdater.detach(this)
   super.onDestroy()
  }
 
@@ -117,7 +120,9 @@ class MainActivity:Activity(){
    else->testPage()
   }}
   if(content.getChildAt(0)!==page){content.removeAllViews();content.addView(page,FrameLayout.LayoutParams(-1,-1))}
+  val enteringTest=name=="测试"&&currentPage!="测试"
   currentPage=name
+  if(enteringTest)TestUpdater.refresh(this)
   nav.forEach{(key,item)->
    val active=key==name
    item.isSelected=active;item.setTextColor(if(active)green else muted)
@@ -309,8 +314,7 @@ class MainActivity:Activity(){
     dialog.show();dialog.window?.setLayout(-1,-2)
    }catch(e:Exception){toast(e.message?:"无法出题")}
   })
-  panel.addView(section("测试版更新"))
-  button(panel,"检查更新 · "+TestUpdater.currentBuild(this)){TestUpdater.show(this)}
+  panel.addView(TestUpdater.card(this),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(16)})
   refreshMaterials()
   return ScrollView(this).apply{isFillViewport=true;addView(panel)}
  }
