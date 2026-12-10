@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "channel": "test",
+  "build": 7,
+  "android": {
+    "tag": "test-android-b7-r48465147902",
+    "name": "PuzzleAppLock-Android-test-48465147902.apk",
+    "download_url": "https://github.com/xuebing0229/PuzzleAppLock/releases/download/test-android-b7-r48465147902/PuzzleAppLock-Android-test-48465147902.apk",
+    "size_bytes": 2382007,
+    "sha256": "5edb23102e7ca79167f5b9d04d6905686651afadcc62383ceb011e4edfc60c29"
+  },
+  "windows": {
+    "tag": "test-windows-b7-r48465147902",
+    "name": "PuzzleAppLock-Windows-Setup-48465147902.exe",
+    "download_url": "https://github.com/xuebing0229/PuzzleAppLock/releases/download/test-windows-b7-r48465147902/PuzzleAppLock-Windows-Setup-48465147902.exe",
+    "size_bytes": 155663,
+    "sha256": "af515718f9b9974b1cf0f9e954471a34aeac738a4ee201d2ea866b6053bea454"
+  }
+}
