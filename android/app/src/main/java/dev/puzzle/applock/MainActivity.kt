@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
+import android.provider.MediaStore
+import android.os.ext.SdkExtensions
 import android.widget.*
 import android.view.ViewGroup
 class MainActivity:Activity(){
@@ -14,12 +16,11 @@ class MainActivity:Activity(){
  private lateinit var panel:LinearLayout
  private lateinit var summary:TextView
  private val prefs by lazy{getSharedPreferences("settings",MODE_PRIVATE)}
- private var importing=-1
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);materials=Materials(this)
   panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,24,24,24)}
   setContentView(ScrollView(this).apply{addView(panel)})
   heading("验证素材");summary=TextView(this);panel.addView(summary)
-  listOf("人像","小物","固定素材").forEachIndexed{i,name->button("导入"+name){importing=i;startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)},100+i)}}
+  listOf("人像","小物","固定素材").forEachIndexed{i,name->button("导入"+name){pickImages(i)}}
   button("清空素材"){AlertDialog.Builder(this).setMessage("确定清空所有素材？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->stopService(Intent(this,LockService::class.java));materials.clear();refresh()}.show()}
   button("预览验证"){try{val dialog=Dialog(this);dialog.setContentView(ChallengeView(this,materials,{dialog.dismiss();toast("验证通过")},{dialog.dismiss()}));dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);dialog.show();dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT)}catch(e:Exception){toast(e.message?:"无法出题")}}
   heading("选择锁定应用")
@@ -37,6 +38,28 @@ class MainActivity:Activity(){
    else startLock()}
   button("关闭应用锁"){stopService(Intent(this,LockService::class.java));toast("应用锁已关闭")}
   refresh()
+ }
+ private fun pickImages(category:Int){
+  val request=100+category
+  // Use the platform photo picker, including its Android 11/12 backport.
+  val supportsPhotoPicker=Build.VERSION.SDK_INT>=33 ||
+   (Build.VERSION.SDK_INT>=30 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R)>=2)
+  if(supportsPhotoPicker){
+   try{
+    startActivityForResult(Intent(MediaStore.ACTION_PICK_IMAGES).apply{
+     type="image/*"
+     putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX,MediaStore.getPickImagesMaxLimit())
+    },request)
+    return
+   }catch(_:ActivityNotFoundException){ /* Older/vendor builds may not expose the picker. */ }
+  }
+  // Use a gallery app rather than opening a general document browser.
+  try{
+   startActivityForResult(Intent(Intent.ACTION_PICK).apply{
+    setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,"image/*")
+    putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+   },request)
+  }catch(_:ActivityNotFoundException){toast("此设备没有可用的图库选择器")}
  }
  private fun selected()=prefs.getStringSet("locked",emptySet())?:emptySet()
  private fun heading(t:String){panel.addView(TextView(this).apply{text=t;textSize=22f;setPadding(0,20,0,6)})}
