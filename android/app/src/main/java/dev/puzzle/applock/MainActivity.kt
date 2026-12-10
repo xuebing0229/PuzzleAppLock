@@ -35,6 +35,7 @@ class MainActivity:Activity(){
  private lateinit var list:ListView
  private lateinit var appAdapter:AppAdapter
  private lateinit var masterSwitch:Switch
+ private lateinit var masterLabel:TextView
  private lateinit var usageButton:Button
  private lateinit var overlayButton:Button
  private val pages=mutableMapOf<String,View>()
@@ -96,6 +97,7 @@ class MainActivity:Activity(){
  override fun onResume(){
   super.onResume()
   TestUpdater.onResume(this)
+  restoreLockIfEnabled()
   refreshSettings()
   if(::root.isInitialized)root.post{guidePermissions()}
  }
@@ -219,14 +221,17 @@ class MainActivity:Activity(){
    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;background=rounded(Color.WHITE,18)
    setPadding(dp(16),dp(12),dp(16),dp(12));minimumHeight=dp(74)
   }
-  master.addView(TextView(this).apply{text="启用应用锁";textSize=18f;setTextColor(ink)},LinearLayout.LayoutParams(0,-2,1f))
+  masterLabel=TextView(this).apply{text="启用应用锁";textSize=18f;setTextColor(ink)}
+  master.addView(masterLabel,LinearLayout.LayoutParams(0,-2,1f))
   masterSwitch=newSwitch().apply{contentDescription="一键开启或关闭全部应用锁"}
   master.addView(masterSwitch,LinearLayout.LayoutParams(-2,dp(52)))
   panel.addView(master,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
   masterSwitch.setOnCheckedChangeListener{_,on->
    if(syncingSwitch)return@setOnCheckedChangeListener
    if(on)requestStartLock()else{
+    LockService.setEnabled(this,false)
     stopService(Intent(this,LockService::class.java))
+    refreshSettings()
     toast("应用锁已关闭")
    }
   }
@@ -238,7 +243,9 @@ class MainActivity:Activity(){
  private fun refreshSettings(){
   if(::masterSwitch.isInitialized){
    syncingSwitch=true
-   masterSwitch.isChecked=LockService.isRunning
+   val enabled=LockService.enabled(this)
+   masterSwitch.isChecked=enabled
+   masterLabel.text=if(enabled&&!LockService.isRunning)"启用应用锁（未运行）" else "启用应用锁"
    syncingSwitch=false
   }
   if(::usageButton.isInitialized)usageButton.text=if(LockService.hasUsage(this))"应用使用情况 · 已授权" else "授权应用使用情况"
@@ -248,9 +255,16 @@ class MainActivity:Activity(){
   if(!Core.ready(materials.tiles())||selected().isEmpty()){
    refreshSettings();toast("请先导入至少1张人像和2张小物，并选择应用");return
   }
+  LockService.setEnabled(this,true)
   if(!LockService.hasUsage(this)||!Settings.canDrawOverlays(this)){
    refreshSettings();prompted.clear();guidePermissions();return
   }
+  startLock()
+ }
+ private fun restoreLockIfEnabled(){
+  if(!LockService.enabled(this)||LockService.isRunning)return
+  if(selected().isEmpty()||!Core.ready(materials.tiles()))return
+  if(!LockService.hasUsage(this)||!Settings.canDrawOverlays(this))return
   startLock()
  }
  private fun startLock(){
@@ -297,7 +311,7 @@ class MainActivity:Activity(){
   listOf("人像","小物").forEachIndexed{i,name->importButtons.add(button(panel,"导入"+name){pickImages(i)})}
   importButtons.add(button(panel,"清空素材"){
    AlertDialog.Builder(this).setMessage("确定清空所有素材？").setNegativeButton("取消",null)
-    .setPositiveButton("清空"){_,_->stopService(Intent(this,LockService::class.java));materials.clear();refreshMaterials()}.show()
+    .setPositiveButton("清空"){_,_->LockService.setEnabled(this,false);stopService(Intent(this,LockService::class.java));materials.clear();refreshMaterials();refreshSettings()}.show()
   })
   importButtons.add(button(panel,"预览验证"){
    try{
@@ -315,12 +329,14 @@ class MainActivity:Activity(){
   val last=LockService.lastLockedApp
   val app=last?.let{pkg->runCatching{packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString()}.getOrDefault(pkg)}
   val text=listOf(
+   "启用设置："+if(LockService.enabled(this))"开启" else "关闭",
    "后台服务："+if(LockService.isRunning)"运行中" else "未运行",
    "应用使用情况："+if(LockService.hasUsage(this))"已授权" else "未授权",
    "悬浮窗："+if(Settings.canDrawOverlays(this))"已授权" else "未授权",
    "已选应用："+selected().size,
    "验证素材："+if(Core.ready(materials.tiles()))"就绪" else "不足",
    "最近一次识别的锁定应用："+(app?:"尚未识别"),
+   "最近验证窗口截图标记："+LockService.captureDiagnostic,
    "监听状态："+LockService.diagnostic
   ).joinToString("\n")
   AlertDialog.Builder(this).setTitle("应用锁运行诊断").setMessage(text).setPositiveButton("关闭",null).show()

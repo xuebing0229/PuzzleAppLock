@@ -104,7 +104,7 @@ class LockService:Service(){
   if(Build.VERSION.SDK_INT>=33)registerReceiver(screenReceiver,f,RECEIVER_NOT_EXPORTED)else registerReceiver(screenReceiver,f)
  }
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
-  if(intent?.action=="stop"){diagnostic="用户关闭应用锁";stopSelf();return START_NOT_STICKY}
+  if(intent?.action=="stop"){setEnabled(this,false);diagnostic="用户关闭应用锁";stopSelf();return START_NOT_STICKY}
   val manager=getSystemService(NOTIFICATION_SERVICE) as NotificationManager
   manager.createNotificationChannel(NotificationChannel("lock","应用锁",NotificationManager.IMPORTANCE_LOW))
   val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
@@ -112,7 +112,7 @@ class LockService:Service(){
   val n=Notification.Builder(this,"lock").setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("拼图应用锁运行中").setContentText("点击设置或关闭").setContentIntent(open).addAction(Notification.Action.Builder(null,"关闭",stop).build()).setOngoing(true).build()
   if(Build.VERSION.SDK_INT>=34)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)else startForeground(1,n)
   if(!hasUsage(this)||!Settings.canDrawOverlays(this)){fail("启动失败：缺少应用使用情况或悬浮窗权限");return START_NOT_STICKY}
-  diagnostic="正在启动前台应用监听";lastLockedApp=null;publishRunning(true)
+  diagnostic="正在启动前台应用监听";lastLockedApp=null;captureDiagnostic="尚未创建窗口";publishRunning(true)
   resetForeground();screenOn=(getSystemService(POWER_SERVICE) as PowerManager).isInteractive;handler.removeCallbacks(tick);handler.post(tick);return START_NOT_STICKY
  }
  private fun show(pkg:String){
@@ -125,6 +125,7 @@ class LockService:Service(){
   val p=WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.OPAQUE)
   try{wm.addView(container,p)}catch(e:Exception){diagnostic="验证窗口添加失败："+(e.message?:e.javaClass.simpleName);throw e}
   overlay=container;shownFor=pkg
+  captureDiagnostic=if(p.flags and WindowManager.LayoutParams.FLAG_SECURE!=0)"本窗口禁止截图" else "本窗口未禁止截图"
  }
  private fun hide(){val view=overlay;overlay=null;shownFor=null;if(view!=null)wm.removeViewImmediate(view)}
  private fun publishRunning(running:Boolean){isRunning=running;sendBroadcast(Intent(STATE_CHANGED).setPackage(packageName))}
@@ -132,6 +133,10 @@ class LockService:Service(){
  override fun onBind(intent:Intent?)=null
  companion object{
   const val STATE_CHANGED="dev.puzzle.applock.LOCK_STATE_CHANGED"
+  fun enabled(c:Context)=c.getSharedPreferences("settings",MODE_PRIVATE).getBoolean("lock_enabled",false)
+  fun setEnabled(c:Context,value:Boolean){c.getSharedPreferences("settings",MODE_PRIVATE).edit().putBoolean("lock_enabled",value).apply()}
+  @Volatile var captureDiagnostic="尚未创建窗口"
+   private set
   @Volatile var diagnostic="尚未启动应用锁"
    private set
   @Volatile var lastLockedApp:String?=null
