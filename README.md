@@ -67,4 +67,4 @@
 - android/：Kotlin 原生测试端（Android 8+，目标 API 35），从系统启动器应用列表勾选，使用情况访问及悬浮窗授权后手动开启后台服务。
 - shared/：实际共享的 C 出题、判定和切割边界核心；平台仅做薄绑定和原生图片/UI 处理。测试版允许零个/九个正确项，暂不限制比例。
 - 测试版导入、预览、清空素材；暂未实现单张管理、内置主题打包、自动启动或精细重新锁定设置。通过后暂按当前前台应用会话授权，离开再验证。Windows 暂仅支持普通桌面 EXE，不承诺 UWP、提权窗口或全屏/多屏覆盖；Android 暂未实测国产系统保活。
-- GitHub Actions 构建 Windows 文件夹和 Android debug APK，产物保留 3 天。当前代码未经过真机验证；在构建结果出来前不宣称可安装运行。
+- GitHub Actions 构建 Windows ZIP 和 Android debug APK，成功后分别发布到私有仓库 Releases（测试预发行版），不上传 Actions Artifacts；关闭 Gradle Actions 缓存写入。当前代码未经过真机验证；在构建结果出来前不宣称可安装运行。

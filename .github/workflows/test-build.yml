@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: puzzle-test-build-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   core:
     runs-on: ubuntu-latest
@@ -13,6 +16,8 @@ jobs:
       - run: cmake -S shared -B shared/build && cmake --build shared/build && ctest --test-dir shared/build --output-on-failure
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -22,13 +27,30 @@ jobs:
       - run: cmake --build shared/build --config Release
       - run: ctest --test-dir shared/build -C Release --output-on-failure
       - run: dotnet build windows/PuzzleAppLock.csproj -c Release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PuzzleAppLock-Windows-test
-          path: windows/bin/Release/net48/
-          retention-days: 3
+      - name: Package and publish Windows test build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'windows/bin/Release/net48'
+          foreach ($file in @('PuzzleAppLock.exe','puzzle.dll','WinEventHook.dll')) {
+            if (!(Test-Path "$dir/$file")) { throw "Missing build output: $file" }
+          }
+          $zip = "PuzzleAppLock-Windows-test-$env:GITHUB_RUN_ID.zip"
+          Compress-Archive -Path "$dir/*" -DestinationPath $zip -Force
+          $tag = "test-windows-$env:GITHUB_RUN_ID"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber
+          } else {
+            gh release create $tag $zip --target $env:GITHUB_SHA --prerelease --title "Windows 测试版 $env:GITHUB_RUN_NUMBER" --notes "Commit: $env:GITHUB_SHA. 解压后运行 PuzzleAppLock.exe。"
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Release upload failed" }
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -38,10 +60,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: sdkmanager 'platforms;android-35' 'ndk;27.0.12077973' 'cmake;3.22.1'
-      - run: gradle --no-daemon -p android assembleDebug
-      - uses: actions/upload-artifact@v4
+          cache-disabled: true
+      - uses: android-actions/setup-android@v3
         with:
-          name: PuzzleAppLock-Android-test
-          path: android/app/build/outputs/apk/debug/*.apk
-          retention-days: 3
+          packages: 'platform-tools platforms;android-35 ndk;27.0.12077973 cmake;3.22.1'
+      - run: sdkmanager --list_installed
+      - run: gradle --no-daemon -p android assembleDebug
+      - name: Publish Android test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="PuzzleAppLock-Android-test-${GITHUB_RUN_ID}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          tag="test-android-${GITHUB_RUN_ID}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$apk" --clobber
+          else
+            gh release create "$tag" "$apk" --target "$GITHUB_SHA" --prerelease --title "Android 测试版 $GITHUB_RUN_NUMBER" --notes "Commit: $GITHUB_SHA. Debug APK; only for testing."
+          fi
