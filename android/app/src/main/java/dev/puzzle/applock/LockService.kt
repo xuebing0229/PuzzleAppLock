@@ -31,14 +31,22 @@ class LockService:Service(){
  private var shownFor:String?=null
  private var overlay:View?=null
  private var screenOn=true
+ private var waking=false
+ private var wakeAt=0L
+ private var ignoreBackgroundBefore=0L
  private var lastPermissionCheck=0L
  private val screenReceiver=object:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){when(i.action){
-  Intent.ACTION_SCREEN_OFF->{screenOn=false;granted=null;hide();handler.removeCallbacks(tick);diagnostic="息屏，暂停监听"}
-  Intent.ACTION_SCREEN_ON,Intent.ACTION_USER_PRESENT->{screenOn=true;resetForeground();handler.removeCallbacks(tick);handler.post(tick)}
+  Intent.ACTION_SCREEN_OFF->{
+   screenOn=false;waking=true;pausedAt=0L;hide();handler.removeCallbacks(tick);diagnostic="息屏，暂停监听"
+  }
+  Intent.ACTION_SCREEN_ON,Intent.ACTION_USER_PRESENT->{
+   if(!screenOn){screenOn=true;wakeAt=System.currentTimeMillis();cursor=wakeAt}
+   handler.removeCallbacks(tick);handler.post(tick)
+  }
  }}}
  private fun resetForeground(){
   cursor=System.currentTimeMillis()-60_000
-  lastEventAt=0L;eventsAtLastTime.clear();leaveForeground();hide()
+  lastEventAt=0L;eventsAtLastTime.clear();waking=false;wakeAt=0L;ignoreBackgroundBefore=0L;leaveForeground();hide()
  }
  private fun leaveForeground(){
   foreground=null;foregroundActivity=null;pausedAt=0L;granted=null
@@ -49,7 +57,8 @@ class LockService:Service(){
   val pkg=event.packageName?:return
   val activity=event.className
   val at=event.timeStamp
-  if(at<lastEventAt)return
+  if(at<lastEventAt||at<wakeAt)return
+  if(type!=UsageEvents.Event.MOVE_TO_FOREGROUND&&at<=ignoreBackgroundBefore)return
   if(at>lastEventAt){lastEventAt=at;eventsAtLastTime.clear()}
   val key=Triple(type,pkg,activity)
   if(key in eventsAtLastTime)return
@@ -95,7 +104,22 @@ class LockService:Service(){
     diagnostic="系统暂未返回应用使用记录";handler.postDelayed(this,250);return
    }
    val event=UsageEvents.Event()
-   while(events.hasNextEvent()){events.getNextEvent(event);handleUsageEvent(event)}
+   if(waking){
+    // Screen suspension is not an app departure. Ignore lockscreen pause/stop
+    // events and reconcile with the last resumed app once the device is unlocked.
+    var resumed:UsageEvents.Event?=null
+    while(events.hasNextEvent()){
+     val candidate=UsageEvents.Event()
+     events.getNextEvent(candidate)
+     if(candidate.eventType==UsageEvents.Event.MOVE_TO_FOREGROUND&&candidate.timeStamp>=wakeAt)resumed=candidate
+    }
+    pausedAt=0L
+    resumed?.let{handleUsageEvent(it)}
+    ignoreBackgroundBefore=now
+    waking=false
+   }else{
+    while(events.hasNextEvent()){events.getNextEvent(event);handleUsageEvent(event)}
+   }
    // Allow an ordinary in-app activity switch to finish before treating a lone pause as departure.
    if(pausedAt!=0L&&now-pausedAt>=500){leaveForeground();hide()}
    val locked=prefs.getStringSet("locked",emptySet())?:emptySet()
