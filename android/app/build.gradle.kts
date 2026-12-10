@@ -2,6 +2,11 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
  namespace = "dev.puzzle.applock"
  compileSdk = 35
+ buildFeatures { buildConfig = true }
+ buildTypes {
+  getByName("debug") { buildConfigField("boolean", "TEST_TOOLS", "true") }
+  getByName("release") { buildConfigField("boolean", "TEST_TOOLS", "false") }
+ }
  ndkVersion = "27.0.12077973"
  defaultConfig {
   applicationId = "dev.puzzle.applock"

@@ -59,6 +59,7 @@ class LockService:Service(){
   val n=Notification.Builder(this,"lock").setSmallIcon(android.R.drawable.ic_lock_lock).setContentTitle("拼图应用锁运行中").setContentText("点击设置或关闭").setContentIntent(open).addAction(Notification.Action.Builder(null,"关闭",stop).build()).setOngoing(true).build()
   if(Build.VERSION.SDK_INT>=34)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)else startForeground(1,n)
   if(!hasUsage(this)||!Settings.canDrawOverlays(this)){stopSelf();return START_NOT_STICKY}
+  publishRunning(true)
   cursor=System.currentTimeMillis()-60_000;screenOn=(getSystemService(POWER_SERVICE) as PowerManager).isInteractive;handler.removeCallbacks(tick);handler.post(tick);return START_NOT_STICKY
  }
  private fun show(pkg:String){
@@ -68,7 +69,12 @@ class LockService:Service(){
   wm.addView(container,p);overlay=container;shownFor=pkg
  }
  private fun hide(){overlay?.let{wm.removeView(it)};overlay=null;shownFor=null}
- override fun onDestroy(){handler.removeCallbacks(tick);hide();unregisterReceiver(screenReceiver);super.onDestroy()}
+ private fun publishRunning(running:Boolean){isRunning=running;sendBroadcast(Intent(STATE_CHANGED).setPackage(packageName))}
+ override fun onDestroy(){handler.removeCallbacks(tick);hide();unregisterReceiver(screenReceiver);publishRunning(false);super.onDestroy()}
  override fun onBind(intent:Intent?)=null
- companion object{fun hasUsage(c:Context):Boolean{val a=c.getSystemService(APP_OPS_SERVICE) as AppOpsManager;return a.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,android.os.Process.myUid(),c.packageName)==AppOpsManager.MODE_ALLOWED}}
+ companion object{
+  const val STATE_CHANGED="dev.puzzle.applock.LOCK_STATE_CHANGED"
+  @Volatile var isRunning=false
+   private set
+  fun hasUsage(c:Context):Boolean{val a=c.getSystemService(APP_OPS_SERVICE) as AppOpsManager;return a.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,android.os.Process.myUid(),c.packageName)==AppOpsManager.MODE_ALLOWED}}
 }

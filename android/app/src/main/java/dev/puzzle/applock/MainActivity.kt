@@ -1,43 +1,324 @@
 package dev.puzzle.applock
+
 import android.Manifest
-import android.app.*
-import android.app.usage.UsageStatsManager
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.Dialog
 import android.content.*
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.*
-import android.provider.Settings
-import android.provider.MediaStore
 import android.os.ext.SdkExtensions
+import android.provider.MediaStore
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.*
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
-import android.view.ViewGroup
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import java.text.Collator
+
 class MainActivity:Activity(){
  private lateinit var materials:Materials
- private lateinit var panel:LinearLayout
+ private lateinit var root:LinearLayout
+ private lateinit var content:FrameLayout
  private lateinit var summary:TextView
+ private lateinit var selectedCount:TextView
+ private lateinit var search:EditText
+ private lateinit var list:ListView
+ private lateinit var appAdapter:AppAdapter
+ private lateinit var masterSwitch:Switch
+ private lateinit var usageButton:Button
+ private lateinit var overlayButton:Button
+ private val pages=mutableMapOf<String,View>()
+ private val nav=mutableMapOf<String,TextView>()
  private val prefs by lazy{getSharedPreferences("settings",MODE_PRIVATE)}
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);materials=Materials(this)
-  panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,24,24,24)}
-  setContentView(ScrollView(this).apply{addView(panel)})
-  heading("验证素材");summary=TextView(this);panel.addView(summary)
-  listOf("人像","小物","固定素材").forEachIndexed{i,name->button("导入"+name){pickImages(i)}}
-  button("清空素材"){AlertDialog.Builder(this).setMessage("确定清空所有素材？").setNegativeButton("取消",null).setPositiveButton("清空"){_,_->stopService(Intent(this,LockService::class.java));materials.clear();refresh()}.show()}
-  button("预览验证"){try{val dialog=Dialog(this);dialog.setContentView(ChallengeView(this,materials,{dialog.dismiss();toast("验证通过")},{dialog.dismiss()}));dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);dialog.show();dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT)}catch(e:Exception){toast(e.message?:"无法出题")}}
-  heading("选择锁定应用")
-  val own=packageName
+ private var currentPage="应用"
+ private var syncingSwitch=false
+ private var importBusy=false
+ private val importButtons=mutableListOf<Button>()
+ private var permissionDialog:AlertDialog?=null
+ private val prompted=mutableSetOf<String>()
+ private val green=0xff238254.toInt()
+ private val ink=0xff202522.toInt()
+ private val muted=0xff666d69.toInt()
+ private val surface=0xfff5f6f5.toInt()
+ private val serviceState=object:BroadcastReceiver(){
+  override fun onReceive(context:Context,intent:Intent){refreshSettings()}
+ }
+
+ override fun onCreate(savedInstanceState:Bundle?){
+  super.onCreate(savedInstanceState)
+  materials=Materials(this)
+  savedInstanceState?.getStringArrayList("prompted")?.let{prompted.addAll(it)}
+  root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(surface)}
+  content=FrameLayout(this)
+  root.addView(content,LinearLayout.LayoutParams(-1,0,1f))
+  val navigation=LinearLayout(this).apply{
+   orientation=LinearLayout.HORIZONTAL;setPadding(dp(12),dp(8),dp(12),dp(8));setBackgroundColor(Color.WHITE)
+   elevation=dp(3).toFloat()
+  }
+  val tabs=if(BuildConfig.TEST_TOOLS)listOf("应用","设置","测试") else listOf("应用","设置")
+  tabs.forEach{tab->
+   val item=TextView(this).apply{
+    text=tab;textSize=16f;gravity=Gravity.CENTER;setTypeface(null,Typeface.BOLD)
+    setOnClickListener{showPage(tab)}
+   }
+   nav[tab]=item
+   navigation.addView(item,LinearLayout.LayoutParams(0,dp(48),1f).apply{setMargins(dp(4),0,dp(4),0)})
+  }
+  root.addView(navigation,LinearLayout.LayoutParams(-1,-2))
+  setContentView(root)
+  WindowInsetsControllerCompat(window,root).apply{isAppearanceLightStatusBars=true;isAppearanceLightNavigationBars=true}
+  ViewCompat.setOnApplyWindowInsetsListener(root){view,insets->
+   val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+   val keyboard=insets.getInsets(WindowInsetsCompat.Type.ime())
+   view.setPadding(bars.left,bars.top,bars.right,maxOf(bars.bottom,keyboard.bottom));insets
+  }
+  ViewCompat.requestApplyInsets(root)
+  ContextCompat.registerReceiver(this,serviceState,IntentFilter(LockService.STATE_CHANGED),ContextCompat.RECEIVER_NOT_EXPORTED)
+  val restored=savedInstanceState?.getString("page")
+  showPage(if(restored!=null&&restored in tabs)restored else "应用")
+  if(::search.isInitialized)search.setText(savedInstanceState?.getString("query").orEmpty())
+ }
+ override fun onSaveInstanceState(outState:Bundle){
+  super.onSaveInstanceState(outState)
+  outState.putString("page",currentPage);outState.putStringArrayList("prompted",ArrayList(prompted))
+  if(::search.isInitialized)outState.putString("query",search.text.toString())
+ }
+ override fun onResume(){
+  super.onResume()
+  refreshSettings()
+  if(::root.isInitialized)root.post{guidePermissions()}
+ }
+ override fun onDestroy(){
+  permissionDialog?.dismiss()
+  unregisterReceiver(serviceState)
+  super.onDestroy()
+ }
+
+ private fun showPage(name:String){
+  if(name!="应用"&&::search.isInitialized){
+   search.clearFocus()
+   (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(search.windowToken,0)
+  }
+  val page=pages.getOrPut(name){when(name){
+   "应用"->applicationsPage()
+   "设置"->settingsPage()
+   else->testPage()
+  }}
+  if(content.getChildAt(0)!==page){content.removeAllViews();content.addView(page,FrameLayout.LayoutParams(-1,-1))}
+  currentPage=name
+  nav.forEach{(key,item)->
+   val active=key==name
+   item.isSelected=active;item.setTextColor(if(active)green else muted)
+   item.background=rounded(if(active)0xffe6f2e9.toInt() else Color.TRANSPARENT,24)
+  }
+  refreshSettings()
+  refreshMaterials()
+ }
+
+ private fun applicationsPage():View{
+  val panel=pagePanel()
+  panel.addView(title("应用锁"))
+  selectedCount=label("")
+  panel.addView(selectedCount,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
+  search=EditText(this).apply{
+   hint="搜索应用";textSize=16f;isSingleLine=true;setPadding(dp(16),0,dp(16),0)
+   inputType=android.text.InputType.TYPE_CLASS_TEXT
+   imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+   background=rounded(Color.WHITE,14);setTextColor(ink);setHintTextColor(muted)
+  }
+  panel.addView(search,LinearLayout.LayoutParams(-1,dp(48)).apply{bottomMargin=dp(12)})
   val homes=packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0).map{it.activityInfo.packageName}.toSet()
-  val apps=packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0).distinctBy{it.activityInfo.packageName}.filter{val p=it.activityInfo.packageName;p!=own&&p !in homes&&p!="com.android.settings"&&!p.contains("packageinstaller")&&!p.contains("permissioncontroller")}.sortedBy{it.loadLabel(packageManager).toString()}
-  apps.forEach{info->val p=info.activityInfo.packageName;panel.addView(CheckBox(this).apply{text=info.loadLabel(packageManager).toString();isChecked=p in selected();setOnCheckedChangeListener{_,on->val s=selected().toMutableSet();if(on)s.add(p)else s.remove(p);prefs.edit().putStringSet("locked",s).apply()}})}
-  heading("测试版更新")
-  button("检查更新 · "+TestUpdater.currentBuild(this)){TestUpdater.show(this)}
-  heading("应用锁控制")
-  button("授权应用使用情况"){startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))}
-  button("授权悬浮窗"){startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")))}
-  button("开启应用锁"){if(materials.tiles().size<9||selected().isEmpty()){toast("请先导入至少9个图块并选择应用");return@button};if(!LockService.hasUsage(this)||!Settings.canDrawOverlays(this)){toast("请先授予使用情况访问和悬浮窗权限");return@button}
-   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),1)
-   else startLock()}
-  button("关闭应用锁"){stopService(Intent(this,LockService::class.java));toast("应用锁已关闭")}
-  refresh()
+  val all=packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
+   .distinctBy{it.activityInfo.packageName}
+   .filter{val p=it.activityInfo.packageName;p!=packageName&&p !in homes&&p!="com.android.settings"&&!p.contains("packageinstaller")&&!p.contains("permissioncontroller")}
+   .map{AppEntry(it.activityInfo.packageName,it.loadLabel(packageManager).toString(),it)}
+   .sortedWith(Comparator{a,b->Collator.getInstance().compare(a.label,b.label)})
+  appAdapter=AppAdapter(all)
+  val empty=label("没有找到匹配的应用").apply{gravity=Gravity.CENTER;visibility=View.GONE}
+  val results=FrameLayout(this).apply{background=rounded(Color.WHITE,18);clipToOutline=true}
+  list=ListView(this).apply{
+   adapter=appAdapter;divider=null;dividerHeight=0;isVerticalScrollBarEnabled=true
+  }
+  results.addView(list,FrameLayout.LayoutParams(-1,-1))
+  results.addView(empty,FrameLayout.LayoutParams(-1,-1))
+  list.emptyView=empty
+  panel.addView(results,LinearLayout.LayoutParams(-1,0,1f))
+  search.addTextChangedListener(object:TextWatcher{
+   override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+   override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){appAdapter.filter(s.toString())}
+   override fun afterTextChanged(s:Editable?){}
+  })
+  updateCount()
+  return panel
+ }
+
+ private data class AppEntry(val id:String,val label:String,val info:ResolveInfo)
+ private inner class AppAdapter(private val all:List<AppEntry>):BaseAdapter(){
+  private var visible=all
+  fun filter(query:String){
+   val q=query.trim()
+   visible=if(q.isEmpty())all else all.filter{it.label.contains(q,true)||it.id.contains(q,true)}
+   notifyDataSetChanged()
+  }
+  override fun getCount()=visible.size
+  override fun getItem(position:Int)=visible[position]
+  override fun getItemId(position:Int)=position.toLong()
+  override fun getView(position:Int,convertView:View?,parent:ViewGroup?):View{
+   val row=convertView as? AppRow ?: AppRow()
+   row.bind(getItem(position))
+   return row
+  }
+ }
+ private inner class AppRow:LinearLayout(this@MainActivity){
+  private val icon=ImageView(this@MainActivity).apply{scaleType=ImageView.ScaleType.FIT_CENTER;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
+  private val name=TextView(this@MainActivity).apply{textSize=17f;setTextColor(ink);maxLines=2}
+  private val toggle=newSwitch()
+  init{
+   orientation=HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(16),0,dp(16),0)
+   minimumHeight=dp(72)
+   addView(icon,LayoutParams(dp(44),dp(44)).apply{rightMargin=dp(14)})
+   addView(name,LayoutParams(0,-2,1f))
+   addView(toggle,LayoutParams(-2,dp(52)))
+  }
+  fun bind(entry:AppEntry){
+   toggle.setOnCheckedChangeListener(null)
+   name.text=entry.label
+   icon.setImageDrawable(entry.info.loadIcon(packageManager))
+   toggle.contentDescription="锁定"+entry.label
+   toggle.isChecked=entry.id in selected()
+   toggle.setOnCheckedChangeListener{_,on->
+    val set=selected().toMutableSet()
+    if(on)set.add(entry.id)else set.remove(entry.id)
+    prefs.edit().putStringSet("locked",set).apply()
+    updateCount()
+   }
+   setOnClickListener{toggle.isChecked=!toggle.isChecked}
+  }
+ }
+ private fun updateCount(){if(::selectedCount.isInitialized)selectedCount.text="已选择 ${selected().size} 个应用"}
+
+ private fun settingsPage():View{
+  val panel=pagePanel()
+  panel.addView(title("设置"))
+  val master=LinearLayout(this).apply{
+   orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;background=rounded(Color.WHITE,18)
+   setPadding(dp(16),dp(12),dp(16),dp(12));minimumHeight=dp(74)
+  }
+  master.addView(TextView(this).apply{text="启用应用锁";textSize=18f;setTextColor(ink)},LinearLayout.LayoutParams(0,-2,1f))
+  masterSwitch=newSwitch().apply{contentDescription="一键开启或关闭全部应用锁"}
+  master.addView(masterSwitch,LinearLayout.LayoutParams(-2,dp(52)))
+  panel.addView(master,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
+  masterSwitch.setOnCheckedChangeListener{_,on->
+   if(syncingSwitch)return@setOnCheckedChangeListener
+   if(on)requestStartLock()else{
+    stopService(Intent(this,LockService::class.java))
+    toast("应用锁已关闭")
+   }
+  }
+  usageButton=button(panel,"授权应用使用情况"){openPermission("usage")}
+  overlayButton=button(panel,"授权悬浮窗"){openPermission("overlay")}
+  refreshSettings()
+  return ScrollView(this).apply{isFillViewport=true;addView(panel)}
+ }
+ private fun refreshSettings(){
+  if(::masterSwitch.isInitialized){
+   syncingSwitch=true
+   masterSwitch.isChecked=LockService.isRunning
+   syncingSwitch=false
+  }
+  if(::usageButton.isInitialized)usageButton.text=if(LockService.hasUsage(this))"应用使用情况 · 已授权" else "授权应用使用情况"
+  if(::overlayButton.isInitialized)overlayButton.text=if(Settings.canDrawOverlays(this))"悬浮窗 · 已授权" else "授权悬浮窗"
+ }
+ private fun requestStartLock(){
+  if(materials.tiles().size<9||selected().isEmpty()){
+   refreshSettings();toast("请先准备至少9个图块并选择应用");return
+  }
+  if(!LockService.hasUsage(this)||!Settings.canDrawOverlays(this)){
+   refreshSettings();prompted.clear();guidePermissions();return
+  }
+  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+   requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),1)
+  }else startLock()
+ }
+ private fun startLock(){
+  if(!LockService.hasUsage(this)||!Settings.canDrawOverlays(this)){
+   refreshSettings();toast("请先完成授权");return
+  }
+  try{startForegroundService(Intent(this,LockService::class.java))}
+  catch(e:Exception){refreshSettings();toast("启动应用锁失败")}
+ }
+ override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
+  super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+  if(requestCode==1)startLock()
+ }
+
+ private fun guidePermissions(){
+  if(isFinishing||isDestroyed||permissionDialog?.isShowing==true)return
+  val kind=when{
+   !LockService.hasUsage(this)&&"usage" !in prompted->"usage"
+   !Settings.canDrawOverlays(this)&&"overlay" !in prompted->"overlay"
+   else->return
+  }
+  prompted.add(kind)
+  val usage=kind=="usage"
+  permissionDialog=AlertDialog.Builder(this)
+   .setTitle(if(usage)"授权应用使用情况" else "授权悬浮窗")
+   .setMessage(if(usage)"应用锁需要此权限判断你打开了哪个应用。请在系统设置中开启拼图应用锁的使用情况访问权限。" else "应用锁需要此权限在选中的应用上显示验证界面。请在系统设置中允许显示在其他应用上层。")
+   .setNegativeButton("稍后"){_,_->root.post{guidePermissions()}}
+   .setPositiveButton("去授权"){_,_->openPermission(kind)}
+   .setOnCancelListener{root.post{guidePermissions()}}
+   .create().apply{show()}
+ }
+ private fun openPermission(kind:String){
+  val intent=if(kind=="usage")Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+   else Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName"))
+  try{startActivity(intent)}
+  catch(e:ActivityNotFoundException){
+   if(kind=="overlay")try{startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));return}catch(_:ActivityNotFoundException){}
+   toast("无法打开系统授权页面")
+   root.post{guidePermissions()}
+  }
+ }
+
+ private fun testPage():View{
+  val panel=pagePanel()
+  panel.addView(title("测试"))
+  panel.addView(section("验证素材"))
+  summary=label("");panel.addView(summary)
+  listOf("人像","小物","固定素材").forEachIndexed{i,name->importButtons.add(button(panel,"导入"+name){pickImages(i)})}
+  importButtons.add(button(panel,"清空素材"){
+   AlertDialog.Builder(this).setMessage("确定清空所有素材？").setNegativeButton("取消",null)
+    .setPositiveButton("清空"){_,_->stopService(Intent(this,LockService::class.java));materials.clear();refreshMaterials()}.show()
+  })
+  importButtons.add(button(panel,"预览验证"){
+   try{
+    val dialog=Dialog(this)
+    dialog.setContentView(ChallengeView(this,materials,{dialog.dismiss();toast("验证通过")},{dialog.dismiss()}))
+    dialog.show();dialog.window?.setLayout(-1,-2)
+   }catch(e:Exception){toast(e.message?:"无法出题")}
+  })
+  panel.addView(section("测试版更新"))
+  button(panel,"检查更新 · "+TestUpdater.currentBuild(this)){TestUpdater.show(this)}
+  refreshMaterials()
+  return ScrollView(this).apply{isFillViewport=true;addView(panel)}
+ }
+ private fun refreshMaterials(){
+  if(!::summary.isInitialized)return
+  val t=materials.tiles()
+  summary.text="人像碎片 ${t.count{it.category==0}} · 小物 ${t.count{it.category==1}} · 固定素材 ${t.count{it.category==2}}"
+  importButtons.forEach{it.isEnabled=!importBusy}
  }
  private fun pickImages(category:Int){
   val request=100+category
@@ -61,16 +342,35 @@ class MainActivity:Activity(){
    },request)
   }catch(_:ActivityNotFoundException){toast("此设备没有可用的图库选择器")}
  }
+
  private fun selected()=prefs.getStringSet("locked",emptySet())?:emptySet()
- private fun heading(t:String){panel.addView(TextView(this).apply{text=t;textSize=22f;setPadding(0,20,0,6)})}
- private fun button(t:String,f:()->Unit){panel.addView(Button(this).apply{text=t;setOnClickListener{f()}})}
+ private fun dp(n:Int)=(n*resources.displayMetrics.density+0.5f).toInt()
+ private fun rounded(color:Int,radius:Int)=GradientDrawable().apply{setColor(color);cornerRadius=dp(radius).toFloat()}
+ private fun pagePanel()=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(16),dp(16),dp(12))}
+ private fun title(t:String)=TextView(this).apply{text=t;textSize=28f;setTypeface(null,Typeface.BOLD);setTextColor(ink);setPadding(0,0,0,dp(12))}
+ private fun section(t:String)=TextView(this).apply{text=t;textSize=20f;setTypeface(null,Typeface.BOLD);setTextColor(ink);setPadding(0,dp(16),0,dp(8))}
+ private fun label(t:String)=TextView(this).apply{text=t;textSize=15f;setTextColor(muted)}
+ private fun newSwitch()=Switch(this).apply{
+  showText=false;switchMinWidth=dp(52)
+  thumbTintList=ColorStateList.valueOf(Color.WHITE)
+  trackTintList=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(green,0xff9b9d9b.toInt()))
+ }
+ private fun button(panel:LinearLayout,t:String,f:()->Unit):Button{
+  val b=Button(this).apply{text=t;isAllCaps=false;textSize=16f;setTextColor(ink);background=rounded(Color.WHITE,14);setOnClickListener{f()}}
+  panel.addView(b,LinearLayout.LayoutParams(-1,dp(52)).apply{topMargin=dp(4);bottomMargin=dp(4)})
+  return b
+ }
  private fun toast(t:String)=Toast.makeText(this,t,Toast.LENGTH_SHORT).show()
- private fun refresh(){val t=materials.tiles();summary.text="人像碎片 ${t.count{it.category==0}} · 小物 ${t.count{it.category==1}} · 固定素材 ${t.count{it.category==2}}"}
- private fun startLock(){try{startForegroundService(Intent(this,LockService::class.java));toast("应用锁已启动")}catch(e:Exception){toast("启动失败：${e.message}")}}
- override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==1)startLock()}
- override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode !in 100..102||resultCode!=RESULT_OK||data==null)return
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+  super.onActivityResult(requestCode,resultCode,data)
+  if(requestCode !in 100..102||resultCode!=RESULT_OK||data==null||importBusy)return
   val uris=if(data.clipData!=null)(0 until data.clipData!!.itemCount).map{data.clipData!!.getItemAt(it).uri}else listOfNotNull(data.data)
-  val c=requestCode-100
-  Thread{var errors=0;uris.forEach{try{materials.import(it,c)}catch(e:Exception){errors++}};runOnUiThread{refresh();toast("导入完成，成功 ${uris.size-errors}，失败 $errors")}}.start()
+  val category=requestCode-100
+  importBusy=true;refreshMaterials()
+  Thread{
+   var errors=0
+   uris.forEach{try{materials.import(it,category)}catch(e:Exception){errors++}}
+   runOnUiThread{importBusy=false;refreshMaterials();toast("导入完成，成功 ${uris.size-errors}，失败 $errors")}
+  }.start()
  }
 }
