@@ -8,11 +8,13 @@ import android.os.Build
 import android.widget.*
 import androidx.core.content.FileProvider
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import java.security.MessageDigest
 internal object TestUpdater {
+ private const val MANIFEST="https://raw.githubusercontent.com/xuebing0229/PuzzleAppLock/update-manifest/latest.json"
  private const val API="https://api.github.com/repos/xuebing0229/PuzzleAppLock"
  private data class Update(val build:Int,val url:String,val size:Long,val hash:String)
  @Suppress("DEPRECATION")
@@ -29,11 +31,32 @@ internal object TestUpdater {
    val code=c.responseCode
    if(code in 300..399){val location=c.getHeaderField("Location");c.disconnect();require(!location.isNullOrBlank()){"更新地址重定向失败"};url=URL(url,location)}
    else if(code in 200..299)return c
-   else{c.disconnect();error("更新服务返回 HTTP $code，请检查网络；若返回 404，请确认仓库已公开")}
+   else{val limited=c.getHeaderField("X-RateLimit-Remaining")=="0";c.disconnect();error(if(limited)"GitHub 查询额度暂时耗尽" else "更新服务返回 HTTP $code，请检查网络连接")}
   }
   error("更新地址重定向过多")
  }
+ private fun staticManifest():Update{
+  val c=connect(MANIFEST)
+  val json=try{JSONObject(c.inputStream.bufferedReader().use{it.readText()})}finally{c.disconnect()}
+  require(json.getInt("schema")==1&&json.getString("channel")=="test"){"更新清单格式错误"}
+  val build=json.getInt("build");require(build>0){"更新版本号错误"}
+  val a=json.getJSONObject("android")
+  val tag=a.getString("tag")
+  val m=Regex("^test-android-b(\\d+)-r(\\d+)$").matchEntire(tag)?:error("更新标签错误")
+  val name="PuzzleAppLock-Android-test-"+m.groupValues[2]+".apk"
+  val url="https://github.com/xuebing0229/PuzzleAppLock/releases/download/$tag/$name"
+  val hash=a.getString("sha256");val size=a.getLong("size_bytes")
+  require(m.groupValues[1].toInt()==build&&a.getString("name")==name&&a.getString("download_url")==url&&Regex("^[0-9a-fA-F]{64}$").matches(hash)&&size in 1L..50L*1024*1024){"更新清单校验失败"}
+  return Update(build,url,size,hash)
+ }
  private fun check(current:Int):Update?{
+  try{val latest=staticManifest();return if(latest.build>current)latest else null}
+  catch(staticError:Exception){
+   try{return checkApi(current)}
+   catch(apiError:Exception){error("更新清单和备用接口均不可用：${staticError.message}；${apiError.message}")}
+  }
+ }
+ private fun checkApi(current:Int):Update?{
   val c=connect("$API/releases?per_page=100")
   val json=try{JSONArray(c.inputStream.bufferedReader().use{it.readText()})}finally{c.disconnect()}
   var best:Update?=null

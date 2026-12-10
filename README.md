@@ -76,7 +76,7 @@
 
 参考冒险者公会当前 flutter-client 的 lib/core/update 下的 updater、coordinator 和 manifest：以构建号判断更新、识别测试渠道、下载进度、大小及 SHA-256 校验、原生安装。两端使用相同发布标签协议：test-<platform>-b<build>-r<run_id>，构建号由 GitHub Actions run_number 注入 Android versionCode 和 Windows assembly version。仅匹配当前平台的新构建及精确安装包名；使用 GitHub release asset 的 size/digest。原先不含 build 的发布标签不参与更新。暂不复制 Flutter 的 ZIP 覆盖脚本：Windows 继续通过 NSIS 安装向导，退出自身后覆盖原安装目录；Android 使用 FileProvider 和系统安装器，先验证包名、版本和签名。
 
-更新源直接使用本仓库公开 GitHub Releases，无需登录或令牌；用户将仓库设置为 Public 后匿名接口即可访问。安装包从同仓库固定 release 标签和文件名下载，不再设置单独分发仓库。禁止将签名密钥、商业素材、令牌提交到公开仓库。更新由用户点击触发，暂不后台自动检查、不含暂停/断点续传（目前安装包较小）。未提供 Windows 安装包代码签名。
+更新源直接使用本仓库公开 GitHub Releases，无需登录或令牌。正常检查读取 update-manifest 分支的 latest.json（raw.githubusercontent.com），静态清单不可用时才回退 GitHub Releases API。两端安装包均成功发布后，CI 自动根据 Release 资产的实际大小和 SHA-256 更新同一份清单，旧构建重跑不得覆盖较新的清单。安装包从同仓库固定 release 标签和文件名下载，不再设置单独分发仓库。禁止将签名密钥、商业素材、令牌提交到公开仓库。更新由用户点击触发，暂不后台自动检查、不含暂停/断点续传（目前安装包较小）。未提供 Windows 安装包代码签名。
 
 Android 固定测试签名是覆盖安装的前提：在仓库 Actions secrets 设置 PUZZLE_TEST_KEYSTORE_BASE64（PKCS12，别名 puzzle-test）和 PUZZLE_TEST_KEY_PASSWORD。CI 必须使用固定签名；缺少密钥或签名指纹与 android/test-signing.sha256 不符时停止安卓构建及发布。发布前使用 apksigner 核验实际 APK。签名密钥不提交仓库，必须保留独立加密备份。此前临时签名版本不能保证直接覆盖安装；请勿在未备份素材及配置时卸载旧版。固定签名首版安装完成后，后续同包名、同签名及递增构建号的版本可覆盖升级。
 

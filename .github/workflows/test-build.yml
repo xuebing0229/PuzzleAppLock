@@ -137,3 +137,48 @@ jobs:
       - name: Remove signing key from runner
         if: always()
         run: rm -f "$RUNNER_TEMP/puzzle-test.p12"
+  update-manifest:
+    if: github.ref == 'refs/heads/main'
+    needs: [core, android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: update-manifest
+      - name: Publish static update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          build=int(os.environ['GITHUB_RUN_NUMBER'])
+          run=os.environ['GITHUB_RUN_ID']
+          repo=os.environ['GITHUB_REPOSITORY']
+          path=Path('latest.json')
+          previous=json.loads(path.read_text()) if path.exists() else {}
+          if previous.get('build',0)>build:
+              print('Newer manifest already published; skipping.')
+              raise SystemExit(0)
+          manifest={'schema':1,'channel':'test','build':build}
+          for platform,name in [('android',f'PuzzleAppLock-Android-test-{run}.apk'),('windows',f'PuzzleAppLock-Windows-Setup-{run}.exe')]:
+              tag=f'test-{platform}-b{build}-r{run}'
+              release=json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/releases/tags/{tag}']))
+              assert not release['draft']
+              asset=next(a for a in release['assets'] if a['name']==name and a['state']=='uploaded')
+              digest=asset['digest']
+              url=f'https://github.com/{repo}/releases/download/{tag}/{name}'
+              assert re.fullmatch(r'sha256:[0-9a-fA-F]{64}',digest) and asset['size']>0 and asset['browser_download_url']==url
+              manifest[platform]={'tag':tag,'name':name,'download_url':url,'size_bytes':asset['size'],'sha256':digest[7:]}
+          path.write_text(json.dumps(manifest,indent=2)+'\n')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish test update manifest $GITHUB_RUN_NUMBER"
+            git push origin HEAD:update-manifest
+          fi

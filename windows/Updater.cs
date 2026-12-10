@@ -18,6 +18,7 @@ namespace PuzzleAppLock {
   internal int Build; internal long Size; internal string Hash,Url;
  }
  internal static class Updater {
+  const string Manifest="https://raw.githubusercontent.com/xuebing0229/PuzzleAppLock/update-manifest/latest.json";
   const string Api="https://api.github.com/repos/xuebing0229/PuzzleAppLock";
   internal static int CurrentBuild=>Assembly.GetExecutingAssembly().GetName().Version.Build;
   static readonly HttpClient Client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(45)};
@@ -35,13 +36,36 @@ namespace PuzzleAppLock {
      }
      var res=await Client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead);
      if((int)res.StatusCode>=300&&(int)res.StatusCode<400&&res.Headers.Location!=null){uri=new Uri(uri,res.Headers.Location);res.Dispose();continue;}
-     if(!res.IsSuccessStatusCode){var status=(int)res.StatusCode;res.Dispose();throw new InvalidOperationException("更新服务返回 HTTP "+status+"，请检查网络；若返回 404，请确认仓库已公开。");}
+     if(!res.IsSuccessStatusCode){var status=(int)res.StatusCode;bool limited=res.Headers.TryGetValues("X-RateLimit-Remaining",out var remaining)&&remaining.Contains("0");res.Dispose();throw new InvalidOperationException(limited?"GitHub 查询额度暂时耗尽。":"更新服务返回 HTTP "+status+"，请检查网络连接。");}
      return res;
     }
    }
    throw new InvalidOperationException("更新地址重定向过多。");
   }
+  static async Task<UpdateInfo> StaticManifest(){
+   using(var r=await Get(Manifest)){
+    var json=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(await r.Content.ReadAsStringAsync());
+    if(Convert.ToInt32(json["schema"])!=1||(string)json["channel"]!="test")throw new IOException("更新清单格式错误。");
+    int build=Convert.ToInt32(json["build"]);
+    var a=(Dictionary<string,object>)json["windows"];
+    string tag=(string)a["tag"],hash=(string)a["sha256"];
+    var m=Regex.Match(tag,@"^test-windows-b(\d+)-r(\d+)$");
+    long size=Convert.ToInt64(a["size_bytes"]);
+    if(!m.Success||build<=0||int.Parse(m.Groups[1].Value)!=build||size<=0||size>50*1024*1024||!Regex.IsMatch(hash,@"^[0-9a-fA-F]{64}$"))throw new IOException("更新清单校验失败。");
+    string name="PuzzleAppLock-Windows-Setup-"+m.Groups[2].Value+".exe";
+    string url="https://github.com/xuebing0229/PuzzleAppLock/releases/download/"+tag+"/"+name;
+    if((string)a["name"]!=name||(string)a["download_url"]!=url)throw new IOException("更新下载地址错误。");
+    return new UpdateInfo{Build=build,Url=url,Size=size,Hash=hash};
+   }
+  }
   internal static async Task<UpdateInfo> Check(){
+   try{var latest=await StaticManifest();return latest.Build>CurrentBuild?latest:null;}
+   catch(Exception staticError){
+    try{return await CheckApi();}
+    catch(Exception apiError){throw new IOException("更新清单和备用接口均不可用："+staticError.Message+"；"+apiError.Message);}
+   }
+  }
+  static async Task<UpdateInfo> CheckApi(){
    using(var r=await Get(Api+"/releases?per_page=100")){
     var data=new JavaScriptSerializer().DeserializeObject(await r.Content.ReadAsStringAsync()) as object[];
     UpdateInfo best=null;
