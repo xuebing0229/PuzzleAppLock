@@ -79,4 +79,4 @@
 
 更新源直接使用本仓库公开 GitHub Releases，无需登录或令牌；用户将仓库设置为 Public 后匿名接口即可访问。安装包从同仓库固定 release 标签和文件名下载，不再设置单独分发仓库。禁止将签名密钥、商业素材、令牌提交到公开仓库。更新由用户点击触发，暂不后台自动检查、不含暂停/断点续传（目前安装包较小）。未提供 Windows 安装包代码签名。
 
-Android 固定测试签名是覆盖安装的前提：在仓库 Actions secrets 设置 PUZZLE_TEST_KEYSTORE_BASE64（PKCS12，别名 puzzle-test）和 PUZZLE_TEST_KEY_PASSWORD。未配置则仍构建临时 debug APK，不能保证跨构建覆盖安装；签名不匹配时应用内明确拒绝安装，不要求自动卸载。签名密钥不提交仓库，未来应保留独立备份。已有临时签名版本无法保证保留素材迁移；需先处理迁移后再切换固定签名。
+Android 固定测试签名是覆盖安装的前提：在仓库 Actions secrets 设置 PUZZLE_TEST_KEYSTORE_BASE64（PKCS12，别名 puzzle-test）和 PUZZLE_TEST_KEY_PASSWORD。CI 必须使用固定签名；缺少密钥或签名指纹与 android/test-signing.sha256 不符时停止安卓构建及发布。发布前使用 apksigner 核验实际 APK。签名密钥不提交仓库，必须保留独立加密备份。此前临时签名版本不能保证直接覆盖安装；请勿在未备份素材及配置时卸载旧版。固定签名首版安装完成后，后续同包名、同签名及递增构建号的版本可覆盖升级。

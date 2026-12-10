@@ -12,9 +12,13 @@ android {
   ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
  }
  val signingPath = System.getenv("PUZZLE_TEST_KEYSTORE")
+ if (System.getenv("GITHUB_ACTIONS") == "true") {
+  require(!signingPath.isNullOrBlank() && !System.getenv("PUZZLE_TEST_KEY_PASSWORD").isNullOrBlank()) { "CI 必须使用固定测试签名" }
+ }
  if (!signingPath.isNullOrBlank()) {
   signingConfigs { create("persistentTest") {
    storeFile = file(signingPath)
+   storeType = "PKCS12"
    storePassword = System.getenv("PUZZLE_TEST_KEY_PASSWORD")
    keyAlias = "puzzle-test"
    keyPassword = System.getenv("PUZZLE_TEST_KEY_PASSWORD")

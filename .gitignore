@@ -430,3 +430,10 @@ FodyWeavers.xsd
 **/.cxx/
 **/build/
 local.properties
+
+# Private signing material (never commit)
+*.p12
+*.pfx
+*.jks
+*.keystore
+*signing-secrets.txt
