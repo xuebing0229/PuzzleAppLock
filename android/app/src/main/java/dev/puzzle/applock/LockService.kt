@@ -22,7 +22,10 @@ class LockService:Service(){
  private lateinit var materials:Materials
  private val prefs by lazy{getSharedPreferences("settings",MODE_PRIVATE)}
  private var cursor=0L
- private var lastForegroundEventAt=0L
+ private var lastEventAt=0L
+ private val eventsAtLastTime=mutableListOf<Triple<Int,String,String?>>()
+ private var foregroundActivity:String?=null
+ private var pausedAt=0L
  private var foreground:String?=null
  private var granted:String?=null
  private var shownFor:String?=null
@@ -35,7 +38,36 @@ class LockService:Service(){
  }}}
  private fun resetForeground(){
   cursor=System.currentTimeMillis()-60_000
-  lastForegroundEventAt=0L;foreground=null;granted=null;hide()
+  lastEventAt=0L;eventsAtLastTime.clear();leaveForeground();hide()
+ }
+ private fun leaveForeground(){
+  foreground=null;foregroundActivity=null;pausedAt=0L;granted=null
+ }
+ private fun handleUsageEvent(event:UsageEvents.Event){
+  val type=event.eventType
+  if(type!=UsageEvents.Event.MOVE_TO_FOREGROUND&&type!=UsageEvents.Event.MOVE_TO_BACKGROUND&&type!=UsageEvents.Event.ACTIVITY_STOPPED)return
+  val pkg=event.packageName?:return
+  val activity=event.className
+  val at=event.timeStamp
+  if(at<lastEventAt)return
+  if(at>lastEventAt){lastEventAt=at;eventsAtLastTime.clear()}
+  val key=Triple(type,pkg,activity)
+  if(key in eventsAtLastTime)return
+  eventsAtLastTime.add(key)
+  when(type){
+   UsageEvents.Event.MOVE_TO_FOREGROUND->{
+    // A different package or a resumed paused activity starts a new visit.
+    // Switching between activities inside the same app is not a new visit.
+    if(pkg!=foreground||(pausedAt!=0L&&activity==foregroundActivity)){granted=null;hide()}
+    foreground=pkg;foregroundActivity=activity;pausedAt=0L
+   }
+   UsageEvents.Event.MOVE_TO_BACKGROUND->{
+    if(pkg==foreground&&activity==foregroundActivity)pausedAt=at
+   }
+   UsageEvents.Event.ACTIVITY_STOPPED->{
+    if(pkg==foreground&&activity==foregroundActivity&&pausedAt!=0L){leaveForeground();hide()}
+   }
+  }
  }
  private fun fail(reason:String,error:Exception?=null){
   diagnostic=reason
@@ -55,26 +87,17 @@ class LockService:Service(){
     hide();diagnostic="系统锁屏中";handler.postDelayed(this,250);return
    }
    if(now<cursor)resetForeground()
-   // Query a small overlapping time range: usage events can arrive after their timestamps.
-   // Only advance the foreground timestamp for actual resume events.
+   // Keep a short overlap for delayed events; process every transition in order,
+   // ignoring events already handled rather than retaining only the last resume.
    val events=usage.queryEvents(maxOf(0L,cursor-3000),now)
    cursor=now
    if(events==null){
     diagnostic="系统暂未返回应用使用记录";handler.postDelayed(this,250);return
    }
    val event=UsageEvents.Event()
-   var latest:String?=null
-   var latestAt=lastForegroundEventAt
-   while(events.hasNextEvent()){
-    events.getNextEvent(event)
-    if(event.eventType==UsageEvents.Event.MOVE_TO_FOREGROUND&&event.timeStamp>=latestAt){
-     latest=event.packageName;latestAt=event.timeStamp
-    }
-   }
-   if(latest!=null){
-    lastForegroundEventAt=latestAt
-    if(latest!=foreground){foreground=latest;granted=null;hide()}
-   }
+   while(events.hasNextEvent()){events.getNextEvent(event);handleUsageEvent(event)}
+   // Allow an ordinary in-app activity switch to finish before treating a lone pause as departure.
+   if(pausedAt!=0L&&now-pausedAt>=500){leaveForeground();hide()}
    val locked=prefs.getStringSet("locked",emptySet())?:emptySet()
    val pkg=foreground
    when{
